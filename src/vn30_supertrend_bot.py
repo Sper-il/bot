@@ -770,8 +770,10 @@ button{font:inherit;color:inherit}
 .st-row.up{border-left-color:var(--up);color:var(--up)} .st-row.down{border-left-color:var(--down);color:var(--down)}
 .st-k{color:var(--muted);font-weight:600} .st-v{font-weight:700} .st-d{color:var(--muted);font-size:11.5px} .st-ar{text-align:right}
 .modes{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;display:grid;gap:4px}
-.mode{display:flex;gap:8px;align-items:baseline;font-size:13px}
-.mode .m{flex:none;width:44px;color:var(--muted)}
+.mode{display:flex;gap:6px;align-items:baseline;font-size:12.5px}
+.mode .m{flex:none;width:134px;color:var(--muted)}   /* cố định để Mode A/B thẳng cột */
+.mode .strat{flex:none;color:var(--muted);font-size:11.5px}
+.mode .body{flex:1}
 .tag{padding:0 6px;border-radius:3px;font-weight:600;font-size:12.5px}
 .tag.long{background:var(--up-bg);color:var(--up)} .tag.short{background:var(--down-bg);color:var(--down)}
 .tag.wait{background:var(--wait-bg);color:var(--wait)}
@@ -997,6 +999,8 @@ function verdict(t){
 }
 
 function modeLine(m, md){
+  const strat = m === "A" ? `<span class="strat" title="Entry: cả 4 đường cùng đổi hướng">!! Cả 4 đường đổi hướng</span>`
+                          : `<span class="strat" title="Entry: chạm đường gần giá nhất">!! Chạm đường gần nhất</span>`;
   let body;
   if (md.pos){
     const long = md.pos.side > 0;
@@ -1007,7 +1011,7 @@ function modeLine(m, md){
   } else {
     body = `<span class="idle">Chưa có tín hiệu</span>`;
   }
-  return `<div class="mode"><span class="m">Mode ${esc(m)}</span><span>${body}</span></div>`;
+  return `<div class="mode"><span class="m">Mode ${esc(m)}</span>${strat}<span class="body">${body}</span></div>`;
 }
 
 function renderTFs(){
@@ -1040,12 +1044,15 @@ function renderTop(){
   }
   const stale = lastOkAt && (Date.now() - lastOkAt > 15000);
   const st = stale ? "error" : (meta.status || "starting");
-  const label = stale ? "Mất kết nối với bot" : ({ok:"Đang quét", error:"Lỗi lấy dữ liệu", starting:"Đang khởi động"}[st] || st);
+  const idle = st === "idle";
+  const label = idle ? "Đang chờ phiên (nghỉ)" : stale ? "Mất kết nối với bot" : ({ok:"Đang quét", error:"Lỗi lấy dữ liệu", starting:"Đang khởi động"}[st] || st);
   $("status").innerHTML =
-    `<span><span class="dot ${st}"></span><b>${label}</b></span>` +
-    (meta.updated ? `<span>Quét lúc <b>${esc(meta.updated)}</b></span>` : "") +
+    `<span><span class="dot ${idle ? "wait" : st}"></span><b>${label}</b></span>` +
+    (idle && meta.idle_reason ? `<span>${esc(meta.idle_reason)}</span>` : "") +
+    (!idle && meta.updated ? `<span>Quét lúc <b>${esc(meta.updated)}</b></span>` : "") +
     (meta.source ? `<span>Nguồn <b>${esc(meta.source)}</b></span>` : "") +
     (meta.last_1m ? `<span>Nến 1 phút mới nhất <b>${esc(meta.last_1m)}</b></span>` : "") +
+    `<span>SL: ưu tiên gãy ST, hoặc đỉnh/đáy nến vào (gần hơn)</span>` +
     `<span>Telegram <b>${meta.telegram ? "đã bật" : "chưa cấu hình"}</b></span>` +
     `<span>TP <b>${esc(state.config.tp_mode || "")}</b> · SL lọc <b>&lt; ${state.config.max_sl} điểm</b></span>`;
   let n = "";
@@ -1304,7 +1311,7 @@ class LiveRunner:
         STATE["strategies"], STATE["tp_mode"] = self.strategies, tp_mode
         STATE["meta"] = dict(status="starting", error=None, updated=None, lag_min=0,
                              telegram=bool(os.getenv("TELEGRAM_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")),
-                             source=type(self.provider).__name__)
+                             source=type(self.provider).__name__, idle_reason=None)
 
     def _emit(self, s, e, tf, now):
         msg = fmt_event(s, e)
@@ -1378,7 +1385,8 @@ class LiveRunner:
         elif lag <= CFG.max_lag_minutes:
             self.lag_alerted = False
         with STATE["lock"]:
-            STATE["meta"].update(status="ok", error=None, updated=now.strftime("%H:%M:%S"), lag_min=round(lag),
+            STATE["meta"].update(status="ok", error=None, updated=now.strftime("%H:%M:%S"),
+                                 idle_reason=None, lag_min=round(lag),
                                  last_1m=df1.index[-1].strftime("%d/%m %H:%M"))
 
 
@@ -1391,6 +1399,10 @@ def run_live(provider, tp_mode):
     while True:
         now = vn_now()
         if ready and (now.weekday() >= 5 or not in_session(now)):
+            with STATE["lock"]:
+                STATE["meta"].update(status="idle", error=None,
+                                     idle_reason="Ngoài giờ giao dịch (T2-T6 09:00-11:30, 13:00-14:30)",
+                                     updated=now.strftime("%H:%M:%S"))
             _time.sleep(30)
             continue
         try:
