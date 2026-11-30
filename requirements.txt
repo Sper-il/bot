@@ -1,0 +1,5 @@
+numpy>=1.26,<3
+pandas>=2.2,<3
+requests>=2.32,<3
+quantvn>=0.4,<0.5
+signalrcore>=1.1,<2

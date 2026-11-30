@@ -1,0 +1,11 @@
+# Không đẩy môi trường ảo, cache và dữ liệu sinh ra lúc chạy
+.venv/
+__pycache__/
+*.pyc
+out/
+data/vn30f1m_fireant_live.csv
+
+# Không bao giờ đẩy API key/token
+.env
+*.env
+_probe_fireant.py
