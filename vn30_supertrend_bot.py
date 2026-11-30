@@ -637,11 +637,15 @@ def snapshot_tf(tf, bars, strategies):
         pts = []
         for t, v, d in zip(tail.index, tail[f"st{k}"].values, tail[f"dr{k}"].values):
             if not np.isnan(v):
-                pts.append(dict(time=_ts(t), value=float(v), dir=int(d)))
+                # FireAnt visual rule: line ABOVE price = RED (down), BELOW price = GREEN (up).
+                # Override the raw direction with the actual position so no green line can ever sit above price.
+                close = float(bars["close"].loc[t])
+                visual_dir = 1 if float(v) < close else -1
+                pts.append(dict(time=_ts(t), value=float(v), dir=visual_dir))
         lines.append(pts)
     last = bars.iloc[-1]
     cur = [dict(length=CFG.atr_lengths[k], value=None if np.isnan(last[f"st{k}"]) else float(last[f"st{k}"]),
-                dir=int(last[f"dr{k}"])) for k in range(n)]
+                dir=(1 if last[f"st{k}"] < last["close"] else -1)) for k in range(n)]
     modes = {}
     for (f, mode), s in strategies.items():
         if f != tf:
