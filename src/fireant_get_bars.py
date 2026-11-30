@@ -59,12 +59,8 @@ def fetch_bars(symbol="VN30F1M", days=5, token=TOKEN, timeout=30):
     raw = box.get("result")
     rows = (raw or {}).get("bars") if isinstance(raw, dict) else raw
     if not rows:
-        cache = ROOT / "data" / "vn30f1m_fireant_live.csv"
-        if cache.exists():
-            cached = pd.read_csv(cache)
-            if not cached.empty and "time" in cached.columns:
-                return cached[cached["time"] <= datetime.now().strftime("%Y-%m-%d %H:%M:%S")].tail(5000).reset_index(drop=True)
-        return pd.DataFrame(columns=["time", "open", "high", "low", "close", "volume"])
+        # KHÔNG dùng cache khi API trả rỗng: bảo đảm mọi nến hiển thị đều là dữ liệu thật từ FireAnt.
+        raise RuntimeError("FireAnt GetBars trả về rỗng (không dùng cache)")
     df = pd.DataFrame(rows).iloc[:, :6]
     df.columns = ["time", "open", "high", "low", "close", "volume"]
     df["time"] = pd.to_datetime(df["time"], utc=True, format="mixed").dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)

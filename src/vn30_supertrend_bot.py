@@ -1038,6 +1038,7 @@ function renderTop(){
   $("status").innerHTML =
     `<span><span class="dot ${st}"></span><b>${label}</b></span>` +
     (meta.updated ? `<span>Quét lúc <b>${esc(meta.updated)}</b></span>` : "") +
+    (meta.source ? `<span>Nguồn <b>${esc(meta.source)}</b></span>` : "") +
     (meta.last_1m ? `<span>Nến 1 phút mới nhất <b>${esc(meta.last_1m)}</b></span>` : "") +
     `<span>Telegram <b>${meta.telegram ? "đã bật" : "chưa cấu hình"}</b></span>` +
     `<span>TP <b>${esc(state.config.tp_mode || "")}</b> · SL lọc <b>&lt; ${state.config.max_sl} điểm</b></span>`;
@@ -1253,7 +1254,8 @@ class LiveRunner:
         self.lag_alerted = False
         STATE["strategies"], STATE["tp_mode"] = self.strategies, tp_mode
         STATE["meta"] = dict(status="starting", error=None, updated=None, lag_min=0,
-                             telegram=bool(os.getenv("TELEGRAM_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")))
+                             telegram=bool(os.getenv("TELEGRAM_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")),
+                             source=type(self.provider).__name__)
 
     def _emit(self, s, e, tf, now):
         msg = fmt_event(s, e)
