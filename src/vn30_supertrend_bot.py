@@ -637,18 +637,10 @@ def snapshot_tf(tf, bars, strategies):
     lines = []
     for k in range(n):
         pts = []
-        prev_d = None
         for t, v, d in zip(tail.index, tail[f"st{k}"].values, tail[f"dr{k}"].values):
-            if np.isnan(v):
-                continue
-            d = int(d)
-            # FireAnt/TradingView ngắt đường tại nến đảo chiều (whitespace data).
-            # Chèn điểm {time} không có value tại chính nến đảo chiều để không có
-            # nét nối xiên giữa điểm cuối trend cũ và điểm đầu trend mới.
-            if prev_d is not None and d != prev_d:
-                pts.append(dict(time=_ts(t), value=None, dir=d))
-            pts.append(dict(time=_ts(t), value=float(v), dir=d))
-            prev_d = d
+            if not np.isnan(v):
+                # FireAnt/TradingView: màu theo HƯỚNG của đường (dr), không theo vị trí so với giá.
+                pts.append(dict(time=_ts(t), value=float(v), dir=int(d)))
         lines.append(pts)
     last = bars.iloc[-1]
     cur = [dict(length=CFG.atr_lengths[k], value=None if np.isnan(last[f"st{k}"]) else float(last[f"st{k}"]),
@@ -901,9 +893,36 @@ function initChart(){
   });
   candle = chart.addCandlestickSeries({upColor:css("--up"), downColor:css("--down"), borderVisible:false,
     wickUpColor:css("--up"), wickDownColor:css("--down")});
-  for (let k = 0; k < 4; k++){
-    lineSeries.push(chart.addLineSeries({lineWidth: 3, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}));
-  }
+  // lineSeries được tạo theo từng ĐOẠN xu hướng trong drawChart() (xem setSupertrendLines).
+}
+const ST_UP = "#0b7a0b", ST_DN = "#8b1111";   // xanh sẫm / đỏ sẫm giống FireAnt
+/* Vẽ mỗi đoạn xu hướng bằng một LineSeries riêng => ngắt hẳn tại nến đảo chiều.
+   light-charts nối các điểm liên tiếp, nên dùng nhiều series là cách duy nhất
+   để không có đoạn thẳng đứng giữa mức cũ và mức mới. */
+function setSupertrendLines(t){
+  lineSeries.forEach(s => chart.removeSeries(s));
+  lineSeries = [];
+  t.lines.forEach(pts => {
+    if (!pts.length) return;
+    let seg = [];
+    let dir = null;
+    const flush = () => {
+      if (!seg.length) return;
+      lineSeries.push(chart.addLineSeries({lineWidth:3, color: dir > 0 ? ST_UP : ST_DN,
+        priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}));
+      lineSeries[lineSeries.length - 1].setData(seg);
+      seg = [];
+    };
+    for (const p of pts){
+      if (p.value == null) continue;             // phòng trường hợp có điểm rỗng
+      if (dir !== null && p.dir !== dir){        // đảo chiều: chốt đoạn cũ, mở đoạn mới (không nối)
+        flush();
+      }
+      dir = p.dir;
+      seg.push({time:p.time, value:p.value});
+    }
+    flush();
+  });
 }
 function drawChart(){
   const t = state.tf[selected];
@@ -919,15 +938,7 @@ function drawChart(){
   const range = firstDraw ? null : chart.timeScale().getVisibleLogicalRange();
   candle.setData(t.candles);
   const up = css("--up"), dn = css("--down");
-  const ST_UP = "#0b7a0b", ST_DN = "#8b1111";   // xanh sẫm / đỏ sẫm giống FireAnt
-  t.lines.forEach((pts, k) => lineSeries[k].setData(
-    pts.map((p, i) => {
-      // đoạn i→i+1 được tô bằng màu điểm i, nên lấy hướng của điểm kế tiếp
-      // để đoạn nối khi đảo chiều mang màu của xu hướng mới
-      const nxt = pts[i + 1] || p;
-      return {time: p.time, value: p.value, color: nxt.dir > 0 ? ST_UP : ST_DN};
-    })
-  ));
+  setSupertrendLines(t);
   priceLines.forEach(l => candle.removePriceLine(l)); priceLines = [];
   Object.entries(t.modes).forEach(([m, md]) => {
     if (!md.pos) return;
