@@ -771,12 +771,11 @@ button{font:inherit;color:inherit}
 .st-k{color:var(--muted);font-weight:600} .st-v{font-weight:700} .st-d{color:var(--muted);font-size:11.5px} .st-ar{text-align:right}
 .modes{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;display:grid;gap:4px}
 .mode{display:flex;gap:6px;align-items:baseline;font-size:12.5px}
-.mode .m{flex:none;width:134px;color:var(--muted)}   /* cố định để Mode A/B thẳng cột */
-.mode .strat{flex:none;color:var(--muted);font-size:11.5px}
+.mode .m{flex:none;width:auto;color:var(--muted)}   /* gần badge, không cột cố định rộng */
 .mode .body{flex:1}
 .bang{display:inline-flex;align-items:center;justify-content:center;flex:none;
   width:16px;height:16px;border-radius:50%;background:var(--wait);color:#fff;
-  font-size:12px;font-weight:800;line-height:1;margin-right:5px;
+  font-size:12px;font-weight:800;line-height:1;margin-left:6px;
   box-shadow:0 0 0 0 rgba(168,105,11,.55);animation:bang-pulse 1.6s ease-out infinite}
 @keyframes bang-pulse{
   0%{box-shadow:0 0 0 0 rgba(168,105,11,.55);transform:scale(1)}
@@ -1009,8 +1008,7 @@ function verdict(t){
 }
 
 function modeLine(m, md){
-  const strat = m === "A" ? `<span class="strat" title="Entry: cả 4 đường cùng đổi hướng"><span class="bang">!</span>Cả 4 đường đổi hướng</span>`
-                          : `<span class="strat" title="Entry: chạm đường gần giá nhất"><span class="bang">!</span>Chạm đường gần nhất</span>`;
+  const tip = m === "A" ? "Entry: cả 4 đường cùng đổi hướng" : "Entry: chạm đường gần giá nhất";
   let body;
   if (md.pos){
     const long = md.pos.side > 0;
@@ -1021,7 +1019,7 @@ function modeLine(m, md){
   } else {
     body = `<span class="idle">Chưa có tín hiệu</span>`;
   }
-  return `<div class="mode"><span class="m">Mode ${esc(m)}</span>${strat}<span class="body">${body}</span></div>`;
+  return `<div class="mode"><span class="m">Mode ${esc(m)}<span class="bang" title="${tip}">!</span></span><span class="body">${body}</span></div>`;
 }
 
 function renderTFs(){
