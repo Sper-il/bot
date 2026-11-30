@@ -774,6 +774,16 @@ button{font:inherit;color:inherit}
 .mode .m{flex:none;width:134px;color:var(--muted)}   /* cố định để Mode A/B thẳng cột */
 .mode .strat{flex:none;color:var(--muted);font-size:11.5px}
 .mode .body{flex:1}
+.bang{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:16px;height:16px;border-radius:50%;background:var(--wait);color:#fff;
+  font-size:12px;font-weight:800;line-height:1;margin-right:5px;
+  box-shadow:0 0 0 0 rgba(168,105,11,.55);animation:bang-pulse 1.6s ease-out infinite}
+@keyframes bang-pulse{
+  0%{box-shadow:0 0 0 0 rgba(168,105,11,.55);transform:scale(1)}
+  70%{box-shadow:0 0 0 6px rgba(168,105,11,0);transform:scale(1.08)}
+  100%{box-shadow:0 0 0 0 rgba(168,105,11,0);transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){.bang{animation:none}}
 .tag{padding:0 6px;border-radius:3px;font-weight:600;font-size:12.5px}
 .tag.long{background:var(--up-bg);color:var(--up)} .tag.short{background:var(--down-bg);color:var(--down)}
 .tag.wait{background:var(--wait-bg);color:var(--wait)}
@@ -999,8 +1009,8 @@ function verdict(t){
 }
 
 function modeLine(m, md){
-  const strat = m === "A" ? `<span class="strat" title="Entry: cả 4 đường cùng đổi hướng">!! Cả 4 đường đổi hướng</span>`
-                          : `<span class="strat" title="Entry: chạm đường gần giá nhất">!! Chạm đường gần nhất</span>`;
+  const strat = m === "A" ? `<span class="strat" title="Entry: cả 4 đường cùng đổi hướng"><span class="bang">!</span>Cả 4 đường đổi hướng</span>`
+                          : `<span class="strat" title="Entry: chạm đường gần giá nhất"><span class="bang">!</span>Chạm đường gần nhất</span>`;
   let body;
   if (md.pos){
     const long = md.pos.side > 0;
