@@ -695,7 +695,7 @@ def dashboard_json():
         return safe_json(out)
 
 
-# Giao diện web được nhúng sẵn trong file này (không cần dashboard.html)
+# Giao diện web được nhúng sẵn trong file này (không cần file HTML riêng)
 DASHBOARD_HTML = r'''<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -777,7 +777,7 @@ button{font:inherit;color:inherit}
 .card h2 span{font-weight:400;color:var(--muted);font-size:12.5px}
 #chart{height:430px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
-.legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:var(--muted)}
+.legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:#0b7a0b}
 .log{max-height:476px;overflow:auto}
 .ev{padding:9px 14px;border-bottom:1px solid var(--line)}
 .ev:last-child{border-bottom:0}
@@ -902,7 +902,7 @@ function initChart(){
   candle = chart.addCandlestickSeries({upColor:css("--up"), downColor:css("--down"), borderVisible:false,
     wickUpColor:css("--up"), wickDownColor:css("--down")});
   for (let k = 0; k < 4; k++){
-    lineSeries.push(chart.addLineSeries({lineWidth: 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}));
+    lineSeries.push(chart.addLineSeries({lineWidth: 3, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}));
   }
 }
 function drawChart(){
@@ -919,7 +919,15 @@ function drawChart(){
   const range = firstDraw ? null : chart.timeScale().getVisibleLogicalRange();
   candle.setData(t.candles);
   const up = css("--up"), dn = css("--down");
-  t.lines.forEach((pts, k) => lineSeries[k].setData(pts.map(p => ({time:p.time, value:p.value, color:p.dir > 0 ? up : dn}))));
+  const ST_UP = "#0b7a0b", ST_DN = "#8b1111";   // xanh sẫm / đỏ sẫm giống FireAnt
+  t.lines.forEach((pts, k) => lineSeries[k].setData(
+    pts.map((p, i) => {
+      // đoạn i→i+1 được tô bằng màu điểm i, nên lấy hướng của điểm kế tiếp
+      // để đoạn nối khi đảo chiều mang màu của xu hướng mới
+      const nxt = pts[i + 1] || p;
+      return {time: p.time, value: p.value, color: nxt.dir > 0 ? ST_UP : ST_DN};
+    })
+  ));
   priceLines.forEach(l => candle.removePriceLine(l)); priceLines = [];
   Object.entries(t.modes).forEach(([m, md]) => {
     if (!md.pos) return;

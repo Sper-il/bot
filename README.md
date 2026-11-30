@@ -10,8 +10,7 @@ Bot tín hiệu Supertrend cho VN30F1M với 4 đường ATR (10/20/50/100), h�
 │   ├── vn30_supertrend_bot.py            # Bot chính: indicator, backtest, live, web UI
 │   ├── fireant_get_bars.py               # Lấy nến 1m qua FireAnt SignalR
 │   └── fireant_get_token.py              # Lấy token FireAnt
-├── web/                                  # Giao diện web
-│   ├── dashboard.html                    # Dashboard độc lập (đọc /api/state)
+├── web/                                  # Tài nguyên web
 │   └── lightweight-charts.standalone.production.js
 ├── data/                                 # Dữ liệu nến
 │   └── vn30f1m_1m_quantvn_2018-2023.csv  # Lịch sử mẫu
@@ -47,7 +46,7 @@ python src/vn30_supertrend_bot.py live --source quantvn
 
 ## Giao diện web
 
-Bot đã nhúng sẵn HTML trong `src/vn30_supertrend_bot.py`; chạy lệnh `ui` là dùng bản này. `web/dashboard.html` là bản độc lập, đồng bộ nội dung, dùng khi muốn mở riêng (cần bot đang chạy để cung cấp `/api/state`).
+Bot đã nhúng sẵn HTML trong `src/vn30_supertrend_bot.py`; chạy lệnh `ui` là dùng bản này (tự mở http://localhost:8765).
 
 ## Cấu hình
 
