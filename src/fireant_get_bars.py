@@ -10,6 +10,8 @@ import pandas as pd
 from signalrcore.hub_connection_builder import HubConnectionBuilder
 from signalrcore.helpers import Helpers
 
+ROOT = Path(__file__).resolve().parent.parent   # thư mục gốc dự án
+
 # signalrcore 断线重连时会把 socket 异常打到 stderr（不影响抓数），静音以免刷屏
 Helpers.configure_logger(50)
 
@@ -57,7 +59,7 @@ def fetch_bars(symbol="VN30F1M", days=5, token=TOKEN, timeout=30):
     raw = box.get("result")
     rows = (raw or {}).get("bars") if isinstance(raw, dict) else raw
     if not rows:
-        cache = Path(__file__).with_name("data").joinpath("vn30f1m_fireant_live.csv")
+        cache = ROOT / "data" / "vn30f1m_fireant_live.csv"
         if cache.exists():
             cached = pd.read_csv(cache)
             if not cached.empty and "time" in cached.columns:

@@ -8,14 +8,14 @@ Cài đặt:      pip install pandas numpy requests
 
 Chạy:
   Backtest từ file CSV 1 phút:
-      python vn30_supertrend_bot.py backtest --csv vn30f1m_1m.csv
+      python src/vn30_supertrend_bot.py backtest --csv vn30f1m_1m.csv
   Backtest từ API:
-      python vn30_supertrend_bot.py backtest --source quantvn
+      python src/vn30_supertrend_bot.py backtest --source quantvn
   Realtime + GIAO DIỆN WEB (tự mở trình duyệt tại http://localhost:8765, chỉ cần 1 file này):
-      python vn30_supertrend_bot.py ui --source quantvn
+      python src/vn30_supertrend_bot.py ui --source quantvn
   Realtime (quét liên tục, báo Telegram):
       export TELEGRAM_TOKEN=xxx  TELEGRAM_CHAT_ID=yyy
-      python vn30_supertrend_bot.py live --source quantvn
+      python src/vn30_supertrend_bot.py live --source quantvn
 
 CSV cần cột: time,open,high,low,close,volume  (nến 1 phút, time = giờ BẮT ĐẦU nến, giờ VN)
 
@@ -50,6 +50,8 @@ from itertools import product
 
 import numpy as np
 import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent   # thư mục gốc dự án (chứa data/, web/, out/)
 
 # ============================== CẤU HÌNH ==============================
 @dataclass
@@ -146,7 +148,7 @@ class QuantVNProvider:
     def __init__(self):
         key = os.getenv("QUANTVN_API_KEY")
         if not key:
-            env_path = Path(__file__).with_name(".env")
+            env_path = ROOT / ".env"
             if env_path.exists():
                 for line in env_path.read_text(encoding="utf-8").splitlines():
                     line = line.strip()
@@ -189,7 +191,7 @@ class FireAntProvider:
     def __init__(self, days=100):
         self.days = days
         self.token = os.getenv("FIREANT_TOKEN", "").strip() or os.getenv("FIREANT_API_TOKEN", "").strip()
-        env_path = Path(__file__).with_name(".env")
+        env_path = ROOT / ".env"
         if env_path.exists() and "FIREANT_TOKEN=" not in (os.getenv("FIREANT_TOKEN") or ""):
             for line in env_path.read_text(encoding="utf-8").splitlines():
                 if line.strip().startswith("FIREANT_TOKEN="):
@@ -523,7 +525,7 @@ def _bt_worker(params):
     try:
         cfg = replace(CFG, max_sl_points=params["max_sl"], rr=params["rr"], slippage_points=params["slip"])
         # Backtest luôn dùng bộ lịch sử đã duyệt 2018-2023, không phụ thuộc nguồn realtime.
-        hist = Path(__file__).with_name("data").joinpath("vn30f1m_1m_quantvn_2018-2023.csv")
+        hist = ROOT / "data" / "vn30f1m_1m_quantvn_2018-2023.csv"
         df1 = normalize(pd.read_csv(hist))
         if params["days"] > 0:
             df1 = df1[df1.index >= df1.index[-1] - timedelta(days=params["days"])]
@@ -635,17 +637,22 @@ def snapshot_tf(tf, bars, strategies):
     lines = []
     for k in range(n):
         pts = []
+        prev_d = None
         for t, v, d in zip(tail.index, tail[f"st{k}"].values, tail[f"dr{k}"].values):
-            if not np.isnan(v):
-                # FireAnt visual rule: line ABOVE price = RED (down), BELOW price = GREEN (up).
-                # Override the raw direction with the actual position so no green line can ever sit above price.
-                close = float(bars["close"].loc[t])
-                visual_dir = 1 if float(v) < close else -1
-                pts.append(dict(time=_ts(t), value=float(v), dir=visual_dir))
+            if np.isnan(v):
+                continue
+            d = int(d)
+            # FireAnt/TradingView ngắt đường tại nến đảo chiều (whitespace data).
+            # Chèn điểm {time} không có value tại chính nến đảo chiều để không có
+            # nét nối xiên giữa điểm cuối trend cũ và điểm đầu trend mới.
+            if prev_d is not None and d != prev_d:
+                pts.append(dict(time=_ts(t), value=None, dir=d))
+            pts.append(dict(time=_ts(t), value=float(v), dir=d))
+            prev_d = d
         lines.append(pts)
     last = bars.iloc[-1]
     cur = [dict(length=CFG.atr_lengths[k], value=None if np.isnan(last[f"st{k}"]) else float(last[f"st{k}"]),
-                dir=(1 if last[f"st{k}"] < last["close"] else -1)) for k in range(n)]
+                dir=int(last[f"dr{k}"])) for k in range(n)]
     modes = {}
     for (f, mode), s in strategies.items():
         if f != tf:
@@ -1051,7 +1058,7 @@ async function tick(){
     if (!r.ok) throw new Error(r.status);
     state = await r.json(); lastOkAt = Date.now();
   } catch (e) {
-    if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
+    if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python src/vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
   }
   render();
 }
@@ -1139,7 +1146,7 @@ class DashHandler(BaseHTTPRequestHandler):
         if u.path == "/api/state":
             body, ctype = dashboard_json(), "application/json; charset=utf-8"
         elif u.path == "/chartlib.js":
-            body = Path(__file__).with_name("lightweight-charts.standalone.production.js").read_bytes()
+            body = (ROOT / "web" / "lightweight-charts.standalone.production.js").read_bytes()
             ctype = "application/javascript; charset=utf-8"
         elif u.path == "/api/bt/run":
             bt_start(u.query)
@@ -1242,7 +1249,7 @@ class LiveRunner:
         if df1 is None:
             raise RuntimeError("Không lấy được dữ liệu sau 3 lần thử: " + " | ".join(errors))
         try:
-            df1.to_csv(Path(__file__).with_name("data").joinpath("vn30f1m_fireant_live.csv"), index=False)
+            df1.to_csv(ROOT / "data" / "vn30f1m_fireant_live.csv", index=False)
         except OSError:
             pass
         df1 = df1[df1.index + timedelta(minutes=1) <= now + timedelta(seconds=3)]   # bỏ nến 1m chưa đóng

@@ -173,7 +173,7 @@ function drawChart(){
   const range = firstDraw ? null : chart.timeScale().getVisibleLogicalRange();
   candle.setData(t.candles);
   const up = css("--up"), dn = css("--down");
-  t.lines.forEach((pts, k) => lineSeries[k].setData(pts.map(p => ({time:p.time, value:p.value, color:p.up ? up : dn}))));
+  t.lines.forEach((pts, k) => lineSeries[k].setData(pts.map(p => ({time:p.time, value:p.value, color:p.dir > 0 ? up : dn}))));
   priceLines.forEach(l => candle.removePriceLine(l)); priceLines = [];
   Object.entries(t.modes).forEach(([m, md]) => {
     if (!md.pos) return;
@@ -201,7 +201,7 @@ function ladder(t){
   // đặt nhãn so le để khỏi chồng chữ
   const sorted = cur.slice().sort((a,b) => a.value - b.value);
   sorted.forEach((c, i) => {
-    const px = x(c.value), col = c.up ? up : dn, ty = i % 2 ? 19 : 10;
+    const px = x(c.value), col = c.dir > 0 ? up : dn, ty = i % 2 ? 19 : 10;
     s += `<line x1="${px}" x2="${px}" y1="${ty+3}" y2="42" stroke="${col}" stroke-width="3"/>`;
     s += `<text x="${px}" y="${ty}" text-anchor="middle">${c.length}</text>`;
   });
@@ -212,7 +212,7 @@ function ladder(t){
 }
 
 function verdict(t){
-  const u = t.current.filter(c => c.up).length, n = t.current.length;
+  const u = t.current.filter(c => c.dir > 0).length, n = t.current.length;
   if (u === n) return ['up', `Tăng ${n}/${n}`];
   if (u === 0) return ['down', `Giảm ${n}/${n}`];
   return ['mix', `${u} tăng · ${n-u} giảm`];
@@ -317,7 +317,7 @@ async function tick(){
     if (!r.ok) throw new Error(r.status);
     state = await r.json(); lastOkAt = Date.now();
   } catch (e) {
-    if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
+    if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python src/vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
   }
   render();
 }
