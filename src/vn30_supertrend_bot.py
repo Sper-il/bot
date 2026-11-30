@@ -647,7 +647,7 @@ def _ts(t):  # hiển thị giờ VN trên chart (lightweight-charts coi là UTC
 
 def snapshot_tf(tf, bars, strategies):
     n = len(CFG.atr_lengths)
-    tail = bars.tail(180)
+    tail = bars  # toàn bộ lịch sử đã nạp (giữ nguyên trục thời gian thật, không làm giả gap)
     candles = [dict(time=_ts(t), open=r.open, high=r.high, low=r.low, close=r.close) for t, r in tail.iterrows()]
     lines = []
     for k in range(n):
@@ -698,7 +698,8 @@ def dashboard_json():
         out = dict(meta=STATE["meta"], tf=STATE["tf"], events=list(STATE["events"])[::-1],
                    trades=trades[:100], config=dict(
                        symbol=CFG.symbol, factor=CFG.factor, atr=list(CFG.atr_lengths), max_sl=CFG.max_sl_points,
-                       rr=CFG.rr, max_lag=CFG.max_lag_minutes, main_tf=CFG.main_tf, alert_all=CFG.alert_other_tfs, tp_mode=STATE.get("tp_mode"), modes=list(CFG.live_modes)))
+                       rr=CFG.rr, max_lag=CFG.max_lag_minutes, main_tf=CFG.main_tf, alert_all=CFG.alert_other_tfs,
+                       tp_mode=STATE.get("tp_mode"), modes=list(CFG.live_modes), timeframes=list(CFG.timeframes)))
         return safe_json(out)
 
 
@@ -827,6 +828,7 @@ tr.pick{cursor:pointer} tr.pick:hover td{background:var(--bg)} tr.pick[aria-sele
       <div><span class="price" id="price">–</span><span class="chg" id="chg"></span></div>
     </div>
     <div class="status" id="status"></div>
+    <button class="btn" id="notifBtn" style="margin-left:auto;white-space:nowrap" title="Bật thông báo khi có tín hiệu mới">🔔 Bật thông báo</button>
   </header>
   <div id="notice"></div>
 
@@ -892,7 +894,11 @@ const EVNAME = {ENTRY_SIGNAL:"Tín hiệu vào lệnh", FILLED:"Đã vào lệnh
 
 let state = null, selected = null, lastSig = "", chart, candle, lineSeries = [], priceLines = [];
 let lastOkAt = 0;
-const tfKeys = () => { const m = String(state.config.main_tf), k = Object.keys(state.tf).sort((a, b) => a - b); return k.includes(m) ? [m, ...k.filter(x => x !== m)] : k; };
+const tfKeys = () => {
+  const configured = (state.config.timeframes || []).map(String);
+  const avail = configured.filter(k => state.tf[k]);
+  return avail.length ? avail : Object.keys(state.tf).sort((a, b) => a - b);
+};
 
 /* ---------- biểu đồ ---------- */
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -1087,6 +1093,48 @@ function render(){
   }
 }
 
+/* ---------- cảnh báo realtime ---------- */
+let seenEvents = null, soundOn = true, notifOn = false;
+function ting(){
+  if (!soundOn) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.18, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.45);
+  } catch (e) { /* trình duyệt có thể chặn audio trước khi tương tác */ }
+}
+const NOTIF_TYPES = ["ENTRY_SIGNAL", "FILLED", "EXIT_SIGNAL"];
+function checkAlerts(){
+  const ev = state.events || [];
+  // Mỗi sự kiện có "time" + "type" + "mode" + "tf"; dùng làm khoá duy nhất.
+  const key = e => [e.time, e.type, e.mode, e.tf].join("|");
+  const keys = ev.map(key);
+  if (seenEvents === null){ seenEvents = keys; return; }   // lần đầu: không báo tín hiệu cũ
+  const fresh = ev.filter(e => !seenEvents.includes(key(e)) && NOTIF_TYPES.includes(e.type));
+  seenEvents = keys;
+  if (!fresh.length) return;
+  const e = fresh[0], side = String(e.text || "").includes("LONG") ? "LONG" : "SHORT";
+  const first = String(e.text || "").split("\n")[0].replace(/^[^A-ZÀ-ỹ]*/, "");
+  const body = String(e.text || "").split("\n").slice(1).join("\n");
+  const title = `${EVNAME[e.type] || e.type} ${side} · ${tfName(e.tf)}`;
+  ting();
+  if (notifOn && "Notification" in window && Notification.permission === "granted"){
+    try { new Notification(title, {body: body || first, tag: key(e)}); } catch (err) {}
+  }
+}
+$("notifBtn").addEventListener("click", async () => {
+  if (!("Notification" in window)){ $("notifBtn").textContent = "⚠️ Trình duyệt không hỗ trợ"; return; }
+  const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+  notifOn = p === "granted";
+  $("notifBtn").textContent = notifOn ? "🔔 Đã bật" : "🔕 Chưa bật";
+  if (notifOn) new Notification("Đã bật cảnh báo Supertrend", {body: "Sẽ báo khi có tín hiệu mới."});
+});
+
 async function tick(){
   try {
     const r = await fetch("/api/state", {cache:"no-store"});
@@ -1095,6 +1143,7 @@ async function tick(){
   } catch (e) {
     if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python src/vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
   }
+  checkAlerts();
   render();
 }
 
