@@ -1,6 +1,6 @@
 # VN30F1M Supertrend Bot
 
-Bot tín hiệu Supertrend cho VN30F1M với 4 đường ATR (10/20/50/100), hỗ trợ backtest, quét realtime và giao diện web.
+Bot tín hiệu Supertrend cho VN30F1M trên **khung M5**, với 4 đường ATR (10/20/50/100) dùng công thức **SuperTrend V.1** (DieciTrader / Rajandran R, Pine v2), hỗ trợ backtest, quét realtime và giao diện web. Tín hiệu là lúc Trend đảo chiều (cross giá/đường); không vẽ mũi tên.
 
 ## Cấu trúc thư mục
 

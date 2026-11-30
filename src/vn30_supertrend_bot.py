@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BOT SUPERTREND VN30F1M  (3m / 5m / 15m / 1h)  - backtest + realtime scanner
+BOT SUPERTREND VN30F1M  (CHỈ khung M5)  - backtest + realtime scanner
 ==========================================================================
 Cài đặt:      pip install pandas numpy requests
               (tuỳ nguồn dữ liệu) pip install quantvn   hoặc   pip install xnoapi
@@ -22,7 +22,9 @@ CSV cần cột: time,open,high,low,close,volume  (nến 1 phút, time = giờ B
 Quy ước (đã duyệt):
   * Mọi điều kiện xét trên GIÁ ĐÓNG của nến đã đóng.
   * Tín hiệu ở nến n -> vào lệnh ở GIÁ MỞ nến n+1. Thoát lệnh cũng ở giá mở nến kế tiếp.
-  * 4 đường Supertrend: factor 4, ATR 10/20/50/100 (công thức = ta.supertrend Pine v6).
+  * 4 đường Supertrend: factor 4, ATR 10/20/50/100 (công thức SuperTrend V.1 của DieciTrader/Rajandran R,
+    chuyển từ Pine v2: TrendUp=max(Up,prev) / TrendDown=min(Dn,prev), Trend=close so với band trước).
+  * Tín hiệu = lúc Trend đảo chiều (tương đương cross(close, Tsl)). Không dùng mũi tên.
   * Entry A: cả 4 đường cùng chuyển 1 hướng.  Entry B: đường đầu tiên bị phá (từ trạng thái 4 đường cùng phía).
   * SL: (1) gãy 1 trong các đường vừa bị phá khi vào lệnh (đóng nến ngược lại)
         (2) đóng cửa phá đáy/đỉnh của nến vào lệnh (nến sau nến tín hiệu)
@@ -59,8 +61,8 @@ class Config:
     symbol: str = "VN30F1M"
     atr_lengths: tuple = (10, 20, 50, 100)
     factor: float = 4.0
-    timeframes: tuple = (3, 5, 15, 60)          # phút
-    main_tf: int = 5                            # KHUNG GIAO DỊCH CHÍNH (các khung khác chỉ để tham chiếu)
+    timeframes: tuple = (5,)                            # CHỈ khung M5 (theo yêu cầu)
+    main_tf: int = 5                            # KHUNG GIAO DỊCH CHÍNH (hiện cũng là khung duy nhất)
     alert_other_tfs: bool = False               # True = vẫn gửi Telegram cho các khung tham chiếu
     max_sl_points: float = 5.0                  # bỏ lệnh nếu khoảng SL >= 5 điểm
     rr: float = 1.5                             # dùng cho tp_mode = "rr" (và fallback)
@@ -247,21 +249,20 @@ def resample(df1: pd.DataFrame, tf: int) -> pd.DataFrame:
 
 # ============================== CHỈ BÁO ==============================
 def supertrend(h, l, c, period, factor):
-    """FireAnt ta.supertrend / TradingView Supertrend — exact formula.
+    """SuperTrend V.1 (DieciTrader / Rajandran R) — chuyển từ Pine v2 sang Python.
 
-    dir = +1 → uptrend, line BELOW price, GREEN
-    dir = -1 → downtrend, line ABOVE price, RED
+        Up        = hl2 - factor*ATR(period)          # band DƯỚI
+        Dn        = hl2 + factor*ATR(period)          # band TRÊN
+        TrendUp   = close[1] > TrendUp[1] ? max(Up, TrendUp[1]) : Up
+        TrendDown = close[1] < TrendDown[1] ? min(Dn, TrendDown[1]) : Dn
+        Trend     = close > TrendDown[1] ? +1 : close < TrendUp[1] ? -1 : nz(Trend[1], +1)
+        Tsl       = Trend == +1 ? TrendUp : TrendDown
 
-    Bands (Wilder ATR):
-        basic_upper = hl2 + factor*ATR ; basic_lower = hl2 - factor*ATR
-        upper = basic_upper if basic_upper < prev_upper or prev_close > prev_upper else prev_upper
-        lower = basic_lower if basic_lower > prev_lower or prev_close < prev_lower else prev_lower
-    Trend (per official TradingView help):
-        until ATR ready        → down
-        prev_st == prev_upper  → up if close > upper else down
-        otherwise              → down if close < lower else up
+    ATR ở đây là ATR Wilder của Pine `atr()` (seed SMA, sau đó Wilder smoothing).
+    dir = +1 → uptrend (đường dưới giá, XANH) ; dir = -1 → downtrend (đường trên giá, ĐỎ).
     """
     n = len(c)
+    # ATR Wilder (giống Pine ta.atr / atr())
     tr = np.empty(n)
     tr[0] = h[0] - l[0]
     pc = c[:-1]
@@ -271,28 +272,42 @@ def supertrend(h, l, c, period, factor):
         atr[period - 1] = tr[:period].mean()
         for i in range(period, n):
             atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period
+
     st = np.full(n, np.nan)
-    dr = np.full(n, -1, dtype=np.int8)   # trước khi ATR sẵn sàng: downtrend (đỏ)
-    prev_ub = prev_lb = np.nan
-    prev_st = np.nan
+    dr = np.full(n, 1, dtype=np.int8)     # nz(Trend[1], 1): mặc định UP từ đầu
+    trend_up = trend_down = np.nan       # giữ giá trị band của nến trước (TrendUp[1]/TrendDown[1])
     prev_close = np.nan
     for i in range(n):
         if np.isnan(atr[i]):
             continue
         hl2 = (h[i] + l[i]) / 2.0
-        basic_ub = hl2 + factor * atr[i]
-        basic_lb = hl2 - factor * atr[i]
-        ub = basic_ub if (np.isnan(prev_ub) or basic_ub < prev_ub or prev_close > prev_ub) else prev_ub
-        lb = basic_lb if (np.isnan(prev_lb) or basic_lb > prev_lb or prev_close < prev_lb) else prev_lb
-        if np.isnan(prev_st):
-            d = -1
-        elif prev_st == prev_ub:
-            d = 1 if c[i] > ub else -1
+        up_band = hl2 - factor * atr[i]   # band dưới (dùng khi uptrend)
+        dn_band = hl2 + factor * atr[i]   # band trên (dùng khi downtrend)
+
+        # close[1] > TrendUp[1] ? max(Up, TrendUp[1]) : Up
+        if not np.isnan(prev_close) and not np.isnan(trend_up) and prev_close > trend_up:
+            trend_up = max(up_band, trend_up)
         else:
-            d = -1 if c[i] < lb else 1
-        st[i] = lb if d == 1 else ub
+            trend_up = up_band
+        # close[1] < TrendDown[1] ? min(Dn, TrendDown[1]) : Dn
+        if not np.isnan(prev_close) and not np.isnan(trend_down) and prev_close < trend_down:
+            trend_down = min(dn_band, trend_down)
+        else:
+            trend_down = dn_band
+
+        # Trend = close > TrendDown[1] ? 1 : close < TrendUp[1] ? -1 : nz(Trend[1], 1)
+        if np.isnan(prev_close) or np.isnan(trend_down) or np.isnan(trend_up):
+            d = 1
+        elif c[i] > trend_down:
+            d = 1
+        elif c[i] < trend_up:
+            d = -1
+        else:
+            d = int(dr[i - 1]) if i > 0 else 1
+
+        st[i] = trend_up if d == 1 else trend_down
         dr[i] = d
-        prev_lb, prev_ub, prev_st, prev_close = lb, ub, st[i], c[i]
+        prev_close = c[i]
     return st, dr
 
 
