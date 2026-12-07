@@ -23,15 +23,16 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# TTL cache RAM (giây). Bot poll mỗi 15s nên 20s là hợp lý.
-CACHE_TTL = float(os.getenv("DATA_FEED_TTL", "20"))
+# TTL cache RAM (giây). Bot poll mỗi 10s nên 8s giúp mỗi vòng quét lấy nến mới.
+CACHE_TTL = float(os.getenv("DATA_FEED_TTL", "8"))
 # Số lần thử lại khi FireAnt trả rỗng (bị throttle) + nghỉ giữa các lần thử.
 # FireAnt giới hạn tần suất khá chặt: gọi liên tiếp sẽ bị trả rỗng.
 # Nghỉ tăng dần (RETRY_BACKOFF * attempt) cho mỗi lần thử.
 MAX_ATTEMPTS = int(os.getenv("DATA_FEED_MAX_ATTEMPTS", "4"))
 RETRY_BACKOFF = float(os.getenv("DATA_FEED_RETRY_BACKOFF", "20"))
-# Số ngày lịch sử lấy từ FireAnt. Phải >= 3 vì FireAnt trả 0 nến nếu window quá ngắn.
-FETCH_DAYS = int(os.getenv("DATA_FEED_DAYS", "5"))
+# Số ngày lịch sử lấy từ FireAnt. Phải >= 3 vì FireAnt trả 0 nến nếu window quá ngắn,
+# và cần ~30 ngày để đủ >= 105 nến sau khi gộp khung 5m/15m/1h (warm-up ATR 100).
+FETCH_DAYS = int(os.getenv("DATA_FEED_DAYS", "30"))
 # Số ngày giữ lịch sử trên đĩa để warm-up + fallback.
 KEEP_DAYS = int(os.getenv("DATA_FEED_KEEP_DAYS", "120"))
 
@@ -44,23 +45,27 @@ _last_error = None
 
 
 def _to_vn_naive(series) -> pd.Series:
-    """Chuyển thời gian về giờ Việt Nam naive, xử lý được cả 2 định dạng.
+    """Chuyển thời gian về giờ Việt Nam naive (không timezone).
 
-    FireAnt trả về thời gian KHÔNG ĐỒNG NHẤT về hậu tố giữa các ngày:
-      * Ngày đầu: "2026-12-03T02:00:00Z"  -> có 'Z'
-      * Ngày sau: "2026-12-04T02:00:00"   -> KHÔNG 'Z'
-    NHƯNG CẢ HAI ĐỀU LÀ GIỜ UTC.
-
-    Cưỡng ép utc=True cho toàn bộ (code cũ) khiến nhóm không 'Z' bị dịch thêm
-    +7 giờ -> nến 09:00 thành 16:00 (ngoài phiên) -> dữ liệu rác 24h, kể cả cuối tuần.
-
-    Sửa: gắn 'Z' cho các giá trị thiếu hậu tố (coi là UTC), rồi chuyển sang giờ VN.
+    Lưu ý: fireant_get_bars.fetch_bars() và cache đĩa đã trả về giờ VN naive
+    (datetime64[ns] hoặc chuỗi 'YYYY-MM-DD HH:MM:SS' không hậu tố). Nếu ép utc=True
+    hoặc gắn 'Z' cho mọi giá trị không hậu tố thì giờ VN bị dịch thêm +7h và
+    bị _only_session() lọc bỏ toàn bộ.
     """
-    s = pd.Series(series).astype(str).str.strip()
-    s = s.where(s.str.endswith("Z") | s.str.contains(r"[+-]\d{2}:?\d{2}$", regex=True),
-                s + "Z")
-    ts = pd.to_datetime(s, format="mixed", utc=True)
-    return ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+    s = pd.Series(series)
+    if pd.api.types.is_datetime64_any_dtype(s):
+        if getattr(s.dt, "tz", None) is not None:
+            return s.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+        return s
+    text = s.astype(str).str.strip()
+    has_tz = text.str.endswith("Z") | text.str.contains(r"[+-]\d{2}:?\d{2}$", regex=True)
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    if has_tz.any():
+        tz_ts = pd.to_datetime(text[has_tz], format="mixed", utc=True, errors="coerce")
+        out.loc[has_tz] = tz_ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+    if (~has_tz).any():
+        out.loc[~has_tz] = pd.to_datetime(text[~has_tz], format="mixed", errors="coerce")
+    return out
 
 
 def _normalize(df: pd.DataFrame) -> pd.DataFrame:
@@ -83,8 +88,8 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
     return _only_session(df)
 
 
-# Phiên giao dịch VN30: 09:00-11:30 và 13:00-14:30 (T2-T6).
-SESSION_RANGES = ((9 * 60, 11 * 60 + 30), (13 * 60, 14 * 60 + 30))
+# Phiên giao dịch VN30: 09:00-11:25 và 13:00-14:25 (T2-T6).
+SESSION_RANGES = ((9 * 60, 11 * 60 + 25), (13 * 60, 14 * 60 + 25))
 
 
 def _only_session(df: pd.DataFrame) -> pd.DataFrame:
@@ -100,7 +105,7 @@ def _only_session(df: pd.DataFrame) -> pd.DataFrame:
     mins = df.index.hour * 60 + df.index.minute
     keep = np.zeros(len(df), bool)
     for a, b in SESSION_RANGES:
-        keep |= (mins >= a) & (mins <= b)
+        keep |= (mins >= a) & (mins < b)
     # Loại luôn cuối tuần (T2-T6)
     keep &= df.index.dayofweek < 5
     return df[keep]

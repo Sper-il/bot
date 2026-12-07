@@ -147,7 +147,8 @@ function drawChart(){
   // Server chỉ gửi candles/lines cho khung đang chọn; payload "slim" của các
   // khung khác không có candles => không vẽ được, để nguyên chart hiện tại.
   if (!t.candles || !t.candles.length) return;
-  const sig = selected + "|" + t.bar_time + "|" + t.close + "|" + JSON.stringify(t.modes);
+  const lc = t.candles[t.candles.length - 1];
+  const sig = selected + "|" + t.bar_time + "|" + t.close + "|" + lc.high + "|" + lc.low + "|" + JSON.stringify(t.modes);
   if (sig === lastSig) return;
   const firstDraw = lastSig === "" || !lastSig.startsWith(selected + "|");
   lastSig = sig;
@@ -165,7 +166,7 @@ function drawChart(){
   });
   if (range) chart.timeScale().setVisibleLogicalRange(range); else chart.timeScale().fitContent();
   $("chartTitle").textContent = `VN30F1M · ${tfName(selected)}`;
-  $("chartSub").textContent = `Nến đóng gần nhất ${t.bar_time}`;
+  $("chartSub").textContent = `Nến gần nhất ${t.bar_time} (cập nhật realtime)`;
 }
 /* ---------- thang Supertrend (4 dòng rõ ràng) ---------- */
 function ladder(t){

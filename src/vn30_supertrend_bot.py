@@ -86,7 +86,7 @@ class Config:
     entry_cutoff: str = "14:15"                 # không vào lệnh mới sau giờ này
     eod_exit: str = "14:20"                     # ép đóng lệnh từ giờ này
     # live
-    poll_seconds: int = 15
+    poll_seconds: int = 10
     max_lag_minutes: int = 4                    # cảnh báo nếu dữ liệu trễ quá số phút GIAO DỊCH này
     bar_time_is_end: bool = False               # True nếu nguồn gắn nhãn nến 1m bằng giờ KẾT THÚC
     live_modes: tuple = ("A", "B")
@@ -100,7 +100,7 @@ class Config:
 
 
 CFG = Config()
-SESSIONS = [("09:00", "11:30"), ("13:00", "14:30")]
+SESSIONS = [("09:00", "11:25"), ("13:00", "14:25")]
 
 
 def hm(s):
@@ -110,23 +110,26 @@ def hm(s):
 
 # ============================== DỮ LIỆU ==============================
 def _to_vn_naive(series) -> pd.Series:
-    """Chuyển thời gian về giờ Việt Nam naive, xử lý được cả 2 định dạng.
+    """Chuyển thời gian về giờ Việt Nam naive (không timezone).
 
-    FireAnt trộn 2 định dạng thời gian trong cùng 1 response:
-      * Ngày đầu: "2026-12-03T02:00:00Z"  -> có 'Z'
-      * Ngày sau: "2026-12-04T02:00:00"   -> KHÔNG 'Z'
-    NHƯNG CẢ HAI ĐỀU LÀ GIỜ UTC — chỉ khác nhau ở việc có đánh dấu 'Z' hay không.
-
-    Nếu cưỡng ép utc=True cho toàn bộ thì nhóm KHÔNG 'Z' bị dịch thêm +7 giờ:
-    nến 09:00 -> 16:00 (ngoài phiên), dẫn tới dữ liệu rác rải rác 24h, kể cả cuối tuần.
-
-    Sửa: gắn 'Z' cho các giá trị thiếu hậu tố (coi là UTC), rồi chuyển sang giờ VN.
+    Lưu ý: fireant_get_bars.fetch_bars() và CSV giờ VN đã ở giờ VN naive
+    (datetime64[ns] hoặc chuỗi không hậu tố tz). Chỉ các chuỗi có hậu tố tz
+    ('Z' hoặc '+HH:MM'/'-HH:MM') mới quy đổi từ tz đó sang Asia/Ho_Chi_Minh.
     """
-    s = pd.Series(series).astype(str).str.strip()
-    s = s.where(s.str.endswith("Z") | s.str.contains(r"[+-]\d{2}:?\d{2}$", regex=True),
-                s + "Z")
-    ts = pd.to_datetime(s, format="mixed", utc=True)
-    return ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+    s = pd.Series(series)
+    if pd.api.types.is_datetime64_any_dtype(s):
+        if getattr(s.dt, "tz", None) is not None:
+            return s.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+        return s
+    text = s.astype(str).str.strip()
+    has_tz = text.str.endswith("Z") | text.str.contains(r"[+-]\d{2}:?\d{2}$", regex=True)
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    if has_tz.any():
+        tz_ts = pd.to_datetime(text[has_tz], format="mixed", utc=True, errors="coerce")
+        out.loc[has_tz] = tz_ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+    if (~has_tz).any():
+        out.loc[~has_tz] = pd.to_datetime(text[~has_tz], format="mixed", errors="coerce")
+    return out
 
 
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
@@ -230,9 +233,8 @@ class FireAntProvider:
     )
     URL = "wss://tradestation.fireant.vn/quote"
 
-    def __init__(self, days=5):
-        # days mặc định = 5 (FireAnt trả 0 nến nếu window < 3 ngày).
-        # Có thể nâng lên 100+ để đủ nến cho ATR 100 trên khung 1h nếu cần.
+    def __init__(self, days=30):
+        # days mặc định = 30 để đủ >= 105 nến cho ATR 100 trên các khung 5m/15m/1h.
         self.days = days
         self.token = os.getenv("FIREANT_TOKEN", "").strip() or os.getenv("FIREANT_API_TOKEN", "").strip()
         env_path = ROOT / ".env"
@@ -283,7 +285,7 @@ def get_provider(args):
 def bucket_end(start: pd.Timestamp, tf: int) -> pd.Timestamp:
     nominal = start + timedelta(minutes=tf)
     m = start.hour * 60 + start.minute
-    bound = start.normalize() + timedelta(minutes=hm("11:30") if m < hm("11:30") else hm("14:30"))
+    bound = start.normalize() + timedelta(minutes=hm("11:25") if m < hm("11:25") else hm("14:25"))
     return min(nominal, bound)
 
 
@@ -1331,10 +1333,12 @@ class LiveRunner:
             out.reset_index().to_csv(ROOT / "data" / "vn30f1m_fireant_live.csv", index=False)
         except OSError:
             pass
-        df1 = df1[df1.index + timedelta(minutes=1) <= now + timedelta(seconds=3)]   # bỏ nến 1m chưa đóng
+        df1_live = df1[df1.index <= now + timedelta(seconds=3)]
+        df1 = df1_live[df1_live.index + timedelta(minutes=1) <= now + timedelta(seconds=3)]   # bỏ nến 1m chưa đóng
         if df1.empty:
             raise ValueError("Chưa có nến 1 phút nào đã đóng trong dữ liệu")
         df1 = df1[df1.index >= df1.index[-1] - timedelta(days=CFG.warmup_days)]
+        df1_live = df1_live[df1_live.index >= df1.index[0]]
         last_end = df1.index[-1] + timedelta(minutes=1)
         warm = max(CFG.atr_lengths) + 5
         for tf in CFG.timeframes:
@@ -1361,12 +1365,17 @@ class LiveRunner:
                             for e in s.on_bar(bars, i):
                                 self._emit(s, e, tf, now)
                     self.last_proc[tf] = bars.index[i]    # cập nhật ngay từng nến -> không bao giờ báo trùng
+            # Biểu đồ & giá hiện tại: gộp thêm nến đang chạy (realtime) nếu có,
+            # còn chiến lược (s.on_bar) vẫn chỉ chạy trên nến đã đóng hoàn toàn.
+            bars_live = resample(df1_live, tf)
+            bars_live = bars_live[bars_live.index <= now + timedelta(seconds=3)].copy()
+            bars_live = add_indicators(bars_live) if len(bars_live) >= warm else bars
             with STATE["lock"]:
-                STATE["tf"][str(tf)] = snapshot_tf(tf, bars, self.strategies)
+                STATE["tf"][str(tf)] = snapshot_tf(tf, bars_live, self.strategies)
                 # Cập nhật tiền cảnh báo "đang nóng" (dùng để hiển thị panel
                 # "Tín hiệu sắp tới"). Tính lại ở mỗi vòng quét để phản ánh
                 # khoảng cách hiện tại, không phụ thuộc AlertGate đã gửi hay chưa.
-                self._refresh_pre(tf, bars)
+                self._refresh_pre(tf, bars_live)
         # Dọn các mục PRE quá cũ (không còn trong ngưỡng) ở các tf khác
         self._prune_pre()
         # kiểm tra dữ liệu có bị trễ không (chỉ tính phút giao dịch)
@@ -1380,7 +1389,7 @@ class LiveRunner:
         with STATE["lock"]:
             STATE["meta"].update(status="ok", error=None, updated=now.strftime("%H:%M:%S"),
                                  idle_reason=None, lag_min=round(lag),
-                                 last_1m=df1.index[-1].strftime("%d/%m %H:%M"))
+                                 last_1m=df1_live.index[-1].strftime("%d/%m %H:%M"))
 
 
 def run_live(provider, tp_mode):
@@ -1394,7 +1403,7 @@ def run_live(provider, tp_mode):
         if ready and (now.weekday() >= 5 or not in_session(now)):
             with STATE["lock"]:
                 STATE["meta"].update(status="idle", error=None,
-                                     idle_reason="Ngoài giờ giao dịch (T2-T6 09:00-11:30, 13:00-14:30)",
+                                     idle_reason="Ngoài giờ giao dịch (T2-T6 09:00-11:25, 13:00-14:25)",
                                      updated=now.strftime("%H:%M:%S"))
             _time.sleep(30)
             continue
