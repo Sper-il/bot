@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập — Bảng Supertrend VN30F1M</title>
+<link rel="icon" href="/favicon.svg?v=20261205a" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261207a">
+<style>
+/* ---- Trang đăng nhập: bố cục 2 cột, tự động co lại trên mobile ---- */
+.auth-wrap { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
+.auth-hero {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 48px 52px;
+  background:
+    radial-gradient(120% 90% at 12% 8%, color-mix(in oklch, var(--up) 16%, transparent) 0%, transparent 58%),
+    radial-gradient(90% 80% at 92% 96%, color-mix(in oklch, var(--info) 15%, transparent) 0%, transparent 55%),
+    var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+.auth-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(to right, color-mix(in oklch, var(--border) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklch, var(--border) 55%, transparent) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(120% 90% at 30% 20%, #000 0%, transparent 78%);
+  opacity: .55;
+}
+.auth-hero > * { position: relative; z-index: 1; }
+.auth-hero h1 { font-size: clamp(28px, 3.4vw, 42px); line-height: 1.14; letter-spacing: -.02em; margin: 0 0 14px; font-weight: 800; }
+.auth-hero .lead { font-size: 15px; line-height: 1.65; color: var(--muted-foreground); max-width: 46ch; margin: 0; }
+.auth-list { list-style: none; margin: 30px 0 0; padding: 0; display: grid; gap: 13px; }
+.auth-list li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; color: var(--muted-foreground); line-height: 1.55; }
+.auth-list .ic {
+  flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-card); color: var(--up);
+}
+.auth-list .ic svg { width: 14px; height: 14px; }
+.auth-list b { color: var(--foreground); font-weight: 600; }
+
+.auth-panel { display: grid; place-items: center; padding: 40px 32px; }
+.auth-box { width: 100%; max-width: 380px; }
+.auth-logo { display: flex; align-items: center; gap: 11px; margin-bottom: 30px; }
+.auth-logo img { width: 40px; height: 40px; border-radius: 11px; box-shadow: var(--shadow-card); }
+.auth-logo .n { font-weight: 800; font-size: 15px; letter-spacing: -.01em; }
+.auth-logo .s { font-size: 11.5px; color: var(--muted-foreground); }
+.auth-box h2 { font-size: 24px; font-weight: 800; letter-spacing: -.015em; margin: 0 0 8px; }
+.auth-box .sub { font-size: 14px; color: var(--muted-foreground); margin: 0 0 26px; line-height: 1.6; }
+
+.gbtn {
+  width: 100%; height: 46px; border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--card); color: var(--foreground);
+  border: 1px solid var(--border); box-shadow: var(--shadow-card);
+  font: 600 14px/1 "Be Vietnam Pro", system-ui, sans-serif; cursor: pointer;
+  transition: background .15s ease, transform .1s ease, box-shadow .15s ease;
+}
+.gbtn:hover { background: var(--accent); box-shadow: var(--shadow-pop); }
+.gbtn:active { transform: translateY(1px); box-shadow: none; }
+.gbtn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.gbtn svg { width: 18px; height: 18px; }
+
+.auth-note { margin-top: 22px; font-size: 12.5px; color: var(--muted-foreground); line-height: 1.65; }
+.auth-note code {
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px;
+  background: var(--muted); padding: 1px 6px; border-radius: 5px; color: var(--foreground);
+}
+.auth-err {
+  margin: 0 0 18px; padding: 11px 14px; border-radius: var(--radius-sm);
+  background: var(--down-soft); border: 1px solid var(--down-line);
+  color: var(--down); font-size: 13px; line-height: 1.55; font-weight: 500;
+}
+.auth-foot { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--border); display: flex; gap: 18px; flex-wrap: wrap; }
+.auth-foot a { font-size: 12.5px; color: var(--muted-foreground); text-decoration: none; }
+.auth-foot a:hover { color: var(--foreground); text-decoration: underline; }
+
+@media (max-width: 900px) {
+  .auth-wrap { grid-template-columns: 1fr; }
+  .auth-hero { padding: 34px 24px 26px; border-right: none; border-bottom: 1px solid var(--border); }
+  .auth-hero h1 { font-size: 26px; }
+  .auth-list { margin-top: 20px; gap: 10px; }
+  .auth-panel { padding: 30px 22px 48px; }
+}
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <!-- ============ HERO ============ -->
+  <section class="auth-hero">
+    <div class="brand">
+      <span class="brand-mark"><img src="/logo.svg?v=20261205a" alt="" width="40" height="40" aria-hidden="true"></span>
+      <div class="brand-txt">
+        <div class="sym"><span>VN30F1M</span><span class="badge badge-outline">Supertrend</span></div>
+        <div class="sym-sub">Bảng tín hiệu chạy 24/7</div>
+      </div>
+    </div>
+
+    <div>
+      <h1>Biết trước lúc có điểm vào lệnh.</h1>
+      <p class="lead">
+        Một tiến trình duy nhất theo dõi hợp đồng tương lai VN30F1M theo Supertrend,
+        gửi cảnh báo <b>tiền tín hiệu</b> ngay khi giá còn cách đường Supertrend
+        bao nhiêu điểm — trước khi nến thật sự chạm.
+      </p>
+
+      <ul class="auth-list">
+        <li>
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V6l-8-4Z"/></svg></span>
+          <span><b>Cảnh báo 3 mức</b> — Sắp có (PRE), Tín hiệu (ENTRY) và Đã vào lệnh (FILL), kèm giá, SL và TP.</span>
+        </li>
+        <li>
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7Z"/></svg></span>
+          <span><b>Telegram và Email</b> — nối kênh của riêng bạn, tự chọn mức cảnh báo tối thiểu cho từng kênh.</span>
+        </li>
+        <li>
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          <span><b>Chạy 24/7 trên cloud</b> — một nguồn dữ liệu dùng chung cho mọi người dùng, không tốn thêm hạ tầng cho bạn.</span>
+        </li>
+      </ul>
+    </div>
+
+    <div style="font-size:12px;color:var(--muted-foreground)">
+      Không phải lời khuyên đầu tư. Chỉ dùng để tham khảo.
+    </div>
+  </section>
+
+  <!-- ============ PANEL ============ -->
+  <section class="auth-panel">
+    <div class="auth-box">
+      <div class="auth-logo">
+        <img src="/logo.svg?v=20261205a" alt="Logo bot VN30F1M Supertrend">
+        <div>
+          <div class="n">VN30F1M Supertrend</div>
+          <div class="s">Cảnh báo tín hiệu tự động</div>
+        </div>
+      </div>
+
+      <h2>Đăng nhập</h2>
+      <p class="sub">Dùng tài khoản Google để truy cập bảng tín hiệu và cài đặt riêng của bạn.</p>
+
+      <p class="auth-err" id="errBox" hidden></p>
+
+      <a class="gbtn" id="googleBtn" href="/auth/google">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.5 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.45a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.09 3.57-5.17 3.57-8.64Z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.96-1.08 7.94-2.91l-3.87-3c-1.08.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.95H1.26v3.09A12 12 0 0 0 12 24Z"/>
+          <path fill="#FBBC05" d="M5.27 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.26a12 12 0 0 0 0 10.76l4.01-3.09Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.76 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.26 6.62l4.01 3.09C6.22 6.86 8.87 4.75 12 4.75Z"/>
+        </svg>
+        <span>Tiếp tục với Google</span>
+      </a>
+
+      <p class="auth-note">
+        Chỉ dùng email để xác thực. Mật khẩu Google không bao giờ chạm vào hệ thống của chúng tôi.
+        Phiên đăng nhập lưu bằng cookie <code>httpOnly</code> và tự hết hạn sau 30 ngày.
+      </p>
+
+      <div class="auth-foot">
+        <a href="/">Về bảng tín hiệu</a>
+        <a href="/landing.html">Giới thiệu</a>
+        <a href="/settings.html">Cài đặt</a>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var box = document.getElementById("errBox");
+  var q = new URLSearchParams(location.search);
+  var err = q.get("error");
+  if (!err) return;
+  var msgs = {
+    oauth_disabled: "Tính năng đăng nhập Google chưa được bật trên máy chủ này. Quản trị viên cần cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET.",
+    access_denied: "Bạn đã huỷ quyền truy cập. Không có gì bị thay đổi.",
+    login_failed: "Không đăng nhập được. Vui lòng thử lại.",
+    "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng thử lại."
+  };
+  box.textContent = msgs[err] || ("Không đăng nhập được: " + err);
+  box.hidden = false;
+})();
+</script>
+</body>
+</html>

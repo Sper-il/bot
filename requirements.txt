@@ -1,5 +1,17 @@
+# ---- Runtime chính ----
 numpy>=1.26,<3
 pandas>=2.2,<3
 requests>=2.32,<3
-quantvn>=0.4,<0.5
 signalrcore>=1.1,<2
+
+# ---- Database (PostgreSQL production / SQLite local) ----
+psycopg[binary]>=3.1,<4
+
+# ---- Queue & cache ----
+redis>=5.0,<6
+
+# ---- OAuth (verify Google ID token) ----
+google-auth>=2.30,<3
+
+# ---- Provider tuỳ chọn (chỉ cần nếu dùng QuantVN) ----
+# quantvn>=0.4,<0.5

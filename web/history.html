@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lịch sử tín hiệu — Bảng Supertrend VN30F1M</title>
+<link rel="icon" href="/favicon.svg?v=20261205a" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261207a">
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Lịch sử tín hiệu</h1>
+      <p class="sub">Mọi tín hiệu bot đã phát hiện — kể cả cảnh báo tiền tín hiệu (PRE).</p>
+    </div>
+    <div class="page-nav">
+      <a class="btn btn-ghost btn-sm" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>
+        <span>Bảng tín hiệu</span>
+      </a>
+      <a class="btn btn-ghost btn-sm" href="/settings.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 1 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51l.06.06a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1"/></svg>
+        <span>Cài đặt</span>
+      </a>
+      <button class="btn btn-outline btn-sm" id="themeBtn" aria-label="Đổi giao diện sáng/tối">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span id="themeLabel">Tối</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="msgBox" hidden></div>
+
+  <section class="sec">
+    <div class="set-grid" style="margin-bottom:16px">
+      <div class="fld">
+        <label for="lvlSel">Loại tín hiệu</label>
+        <select id="lvlSel">
+          <option value="">Tất cả</option>
+          <option value="pre">PRE — Sắp có điểm vào lệnh</option>
+          <option value="entry">ENTRY — Tín hiệu vào lệnh</option>
+          <option value="fill">FILL — Đã khớp lệnh</option>
+        </select>
+      </div>
+      <div class="fld">
+        <label for="tfSel">Khung thời gian</label>
+        <select id="tfSel">
+          <option value="">Tất cả</option>
+          <option value="1m">1 phút</option>
+          <option value="5m">5 phút</option>
+          <option value="15m">15 phút</option>
+          <option value="30m">30 phút</option>
+          <option value="1h">1 giờ</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Tín hiệu</div>
+          <div class="card-s" id="histCount">Đang tải…</div>
+        </div>
+        <div class="card-h-actions">
+          <button class="btn btn-outline btn-sm" id="reloadBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/></svg>
+            <span>Làm mới</span>
+          </button>
+        </div>
+      </div>
+      <div class="scroll" id="histScroll">
+        <table class="tbl" id="histTable">
+          <thead>
+            <tr>
+              <th>Thời điểm</th>
+              <th>Mức</th>
+              <th>Khung</th>
+              <th>Hướng</th>
+              <th>Giá</th>
+              <th>SL</th>
+              <th>3 mức TP gợi ý</th>
+              <th>Cách ST</th>
+            </tr>
+          </thead>
+          <tbody id="histBody">
+            <tr><td colspan="8" class="hist-empty">Đang tải…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* Theme */
+  var themeBtn = $("themeBtn"), themeLabel = $("themeLabel");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("vn30.theme", t); } catch (e) {}
+    if (themeLabel) themeLabel.textContent = (t === "dark") ? "Tối" : "Sáng";
+  }
+  var saved = "light";
+  try { saved = localStorage.getItem("vn30.theme") || "light"; } catch (e) {}
+  applyTheme(saved);
+  if (themeBtn) themeBtn.addEventListener("click", function () {
+    var cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString("vi-VN", { hour12: false });
+  }
+  function fmtNum(v) {
+    if (v == null || v === "") return "—";
+    var n = Number(v);
+    if (!isFinite(n)) return String(v);
+    return n.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+  }
+
+  function load() {
+    var lvl = $("lvlSel").value, tf = $("tfSel").value;
+    var q = "?limit=200" + (lvl ? "&level=" + encodeURIComponent(lvl) : "") + (tf ? "&tf=" + encodeURIComponent(tf) : "");
+    $("histBody").innerHTML = '<tr><td colspan="8" class="hist-empty">Đang tải…</td></tr>';
+    fetch("/api/signals" + q, { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) {
+          if (d && d.code === "unauthorized") { location.href = "/login.html"; return; }
+          $("histBody").innerHTML = '<tr><td colspan="8" class="hist-empty">Không tải được lịch sử.</td></tr>';
+          return;
+        }
+        var rows = d.rows || [];
+        $("histCount").textContent = rows.length + " tín hiệu";
+        if (!rows.length) {
+          $("histBody").innerHTML = '<tr><td colspan="8" class="hist-empty">Chưa có tín hiệu nào. Hệ thống sẽ ghi lại từ lúc bạn đăng nhập.</td></tr>';
+          return;
+        }
+        var html = rows.map(function (s) {
+          // `side` lưu trong DB là số: 1 = LONG, -1 = SHORT
+          var sideNum = Number(s.side);
+          var isLong = sideNum >= 0;
+          var badge = isLong
+            ? '<span class="badge badge-up">LONG</span>'
+            : '<span class="badge badge-down">SHORT</span>';
+          var lvlCls = "lvl-" + String(s.level || "").toLowerCase();
+          // 3 mức TP gợi ý -> hiển thị tất cả, hover xem chi tiết
+          var tpCell;
+          var opts = s.tp_options || [];
+          if (opts.length){
+            var lines = opts.map(function(o){
+              var lbl = o.label || o.mode || "";
+              var pts = (o.points != null) ? (" (" + (o.points >= 0 ? "+" : "") + Number(o.points).toFixed(1) + "đ)") : "";
+              return "<div>" + lbl + ": " + fmtNum(o.price) + pts + "</div>";
+            }).join("");
+            tpCell = "<td class='mono tp-cell' title='" + lines.replace(/'/g, "&#39;") + "'>" +
+              lines + "</td>";
+          } else {
+            tpCell = "<td class='mono'>" + fmtNum(s.tp) + "</td>";
+          }
+          return "<tr>" +
+            "<td class='mono'>" + fmtTime(s.bar_time || s.created_at) + "</td>" +
+            "<td><span class='lvl " + lvlCls + "'>" + String(s.level || "").toUpperCase() + "</span></td>" +
+            "<td class='mono'>" + (s.tf || "—") + "</td>" +
+            "<td>" + badge + "</td>" +
+            "<td class='mono'>" + fmtNum(s.price) + "</td>" +
+            "<td class='mono'>" + fmtNum(s.sl_st) + "</td>" +
+            tpCell +
+            "<td class='mono'>" + fmtNum(s.distance) + "</td>" +
+            "</tr>";
+        }).join("");
+        $("histBody").innerHTML = html;
+      })
+      .catch(function (e) {
+        $("histBody").innerHTML = '<tr><td colspan="8" class="hist-empty">Lỗi tải dữ liệu: ' + e + "</td></tr>";
+      });
+  }
+
+  $("reloadBtn").addEventListener("click", load);
+  $("lvlSel").addEventListener("change", load);
+  $("tfSel").addEventListener("change", load);
+  load();
+  setInterval(load, 30000);
+})();
+</script>
+</body>
+</html>

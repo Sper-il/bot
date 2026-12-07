@@ -5,7 +5,47 @@ __pycache__/
 out/
 data/vn30f1m_fireant_live.csv
 
+# Dữ liệu người dùng (SQLite) - không đẩy lên git
+data/user.db
+data/user.db-wal
+data/user.db-shm
+data/*.db-journal
+
+# Cache nến dùng chung (data_feed tự sinh)
+data/vn30f1m_1m_cache.csv
+
+# File tạm từ FireAnt probe / scraper
+data/_re_*
+data/_*.html
+data/_*.js
+
+# Queue thông báo local
+data/notify_queue.json
+data/notify_queue.json.tmp
+
+# Sao lưu database (tạo lúc chạy, không commit)
+backups/
+*.sql.gz
+
 # Không bao giờ đẩy API key/token
 .env
 *.env
+!.env.example
 _probe_fireant.py
+
+# Log runtime
+.server.log
+*.log
+
+# Cache registry shadcn/magicui (sinh ra lúc cài đặt)
+.registry_cache/
+
+# Test artifacts
+tests/_out.txt
+tests/_server.log
+tests/_server_sse.log
+tests/_server_sse.err
+tests/_suite_server.log
+tests/_suite_server.err
+tests/*.png
+.playwright-mcp/

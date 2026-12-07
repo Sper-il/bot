@@ -1,0 +1,262 @@
+# =====================================================================
+# Bot VN30F1M Supertrend — đa người dùng 24/7
+#
+# Kiến trúc:
+#   nginx  -> app (web) + bot (worker) -> postgres + redis
+#
+# Tài liệu: docs/OPERATIONS.md
+# =====================================================================
+
+name: vn30-bot
+
+services:
+  # -------------------------------------------------------------------
+  # Database
+  # -------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: vn30-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vn30bot}
+      POSTGRES_USER: ${POSTGRES_USER:-vn30}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Cần đặt POSTGRES_PASSWORD trong .env}
+      # Tăng tốc cho workload nhỏ
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    command: >
+      postgres
+      -c max_connections=100
+      -c shared_buffers=256MB
+      -c work_mem=8MB
+      -c maintenance_work_mem=64MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vn30} -d ${POSTGRES_DB:-vn30bot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # -------------------------------------------------------------------
+  # Redis — queue thông báo + cache
+  # -------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: vn30-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # -------------------------------------------------------------------
+  # Migrate DB — chạy 1 lần trước khi app/bot khởi động
+  # -------------------------------------------------------------------
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vn30-migrate
+    restart: "no"
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vn30}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vn30bot}
+    command: ["python", "-c", "import sys; sys.path.insert(0,'src'); import db; db.migrate(); print('DB migrated OK')"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - vn30
+
+  # -------------------------------------------------------------------
+  # Web app — giao diện + API + webhook Telegram
+  # -------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vn30-app
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vn30}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vn30bot}
+      REDIS_URL: redis://redis:6379/0
+      BASE_URL: ${BASE_URL:-http://localhost}
+      TZ: Asia/Ho_Chi_Minh
+    command: ["python", "src/vn30_supertrend_bot.py", "ui", "--source", "fireant",
+              "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"     # chỉ nginx được truy cập
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # -------------------------------------------------------------------
+  # Bot worker — 1 tiến trình duy nhất gọi FireAnt, chạy 24/7
+  # Tách riêng khỏi app: deploy/restart web không ảnh hưởng tín hiệu.
+  # -------------------------------------------------------------------
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vn30-bot
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vn30}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vn30bot}
+      REDIS_URL: redis://redis:6379/0
+      BOT_SOURCE: ${BOT_SOURCE:-fireant}
+      BOT_TP_MODE: ${BOT_TP_MODE:-rr}
+      BOT_MAIN_TF: ${BOT_MAIN_TF:-5}
+      BOT_ALERT_ALL: ${BOT_ALERT_ALL:-0}
+      WORKER_ENABLED: "1"
+      WORKER_SEPARATE: "1"          # worker thông báo chạy container riêng
+      TZ: Asia/Ho_Chi_Minh
+    command: ["python", "-m", "src.bot_worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import sys;sys.path.insert(0,'src');import db,datetime;h=db.latest_health() or {};print(h)\" | grep -q ."]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # -------------------------------------------------------------------
+  # Notify worker — gửi Telegram/Email bất đồng bộ
+  # -------------------------------------------------------------------
+  notify:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vn30-notify
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vn30}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vn30bot}
+      REDIS_URL: redis://redis:6379/0
+      TZ: Asia/Ho_Chi_Minh
+    command: ["python", "-m", "src.notifiers.worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # -------------------------------------------------------------------
+  # Nginx — reverse proxy + SSL Let's Encrypt
+  # -------------------------------------------------------------------
+  nginx:
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile
+    container_name: vn30-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Cần đặt DOMAIN trong .env}
+      EMAIL: ${CERTBOT_EMAIL:-admin@example.com}
+      NGINX_PORT: "80"
+    volumes:
+      - ./deploy/nginx:/etc/nginx/templates:ro
+      - certs:/etc/letsencrypt
+      - acme:/var/lib/letsencrypt
+    depends_on:
+      - app
+    networks:
+      - vn30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # -------------------------------------------------------------------
+  # Certbot — cấp & gia hạn chứng chỉ SSL
+  # -------------------------------------------------------------------
+  certbot:
+    image: certbot/certbot:latest
+    container_name: vn30-certbot
+    restart: unless-stopped
+    volumes:
+      - certs:/etc/letsencrypt
+      - acme:/var/lib/letsencrypt
+      - ./deploy/certbot:/etc/letsencrypt/renewal-hooks:ro
+    entrypoint: >
+      /bin/sh -c "trap exit TERM;
+      while :; do certbot renew --webroot -w /var/www/certbot --quiet;
+      sleep 12h & wait $${!}; done"
+
+volumes:
+  pgdata:
+  redisdata:
+  certs:
+  acme:
+
+networks:
+  vn30:
+    driver: bridge

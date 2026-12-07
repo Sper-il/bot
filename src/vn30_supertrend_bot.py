@@ -43,7 +43,7 @@ import time as _time
 from collections import deque
 from dataclasses import replace
 from datetime import timezone
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -52,6 +52,20 @@ from itertools import product
 
 import numpy as np
 import pandas as pd
+
+# Cho phép import user_store dù bot được chạy trực tiếp (python src/...py)
+# lẫn khi được import như một module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import user_store as us
+import auth
+import webapi
+
+# Nap .env (bien da co san trong moi truong duoc uu tien)
+try:
+    import env_loader
+    env_loader.load_env()
+except Exception:  # pragma: no cover
+    pass
 
 ROOT = Path(__file__).resolve().parent.parent   # thư mục gốc dự án (chứa data/, web/, out/)
 
@@ -79,6 +93,10 @@ class Config:
     live_tp_mode: str = "rr"
     warmup_days: int = 90
     out_dir: str = "out"
+    # Tiền cảnh báo: ngưỡng khoảng cách tới đường ST (điểm). 0 = tắt.
+    pre_alert_distance: float = 2.0
+    # Số giây giữa 2 lần gửi cùng 1 kênh cho 1 user (chống spam khi nhiều khung).
+    notify_cooldown: int = 20
 
 
 CFG = Config()
@@ -91,6 +109,26 @@ def hm(s):
 
 
 # ============================== DỮ LIỆU ==============================
+def _to_vn_naive(series) -> pd.Series:
+    """Chuyển thời gian về giờ Việt Nam naive, xử lý được cả 2 định dạng.
+
+    FireAnt trộn 2 định dạng thời gian trong cùng 1 response:
+      * Ngày đầu: "2026-12-03T02:00:00Z"  -> có 'Z'
+      * Ngày sau: "2026-12-04T02:00:00"   -> KHÔNG 'Z'
+    NHƯNG CẢ HAI ĐỀU LÀ GIỜ UTC — chỉ khác nhau ở việc có đánh dấu 'Z' hay không.
+
+    Nếu cưỡng ép utc=True cho toàn bộ thì nhóm KHÔNG 'Z' bị dịch thêm +7 giờ:
+    nến 09:00 -> 16:00 (ngoài phiên), dẫn tới dữ liệu rác rải rác 24h, kể cả cuối tuần.
+
+    Sửa: gắn 'Z' cho các giá trị thiếu hậu tố (coi là UTC), rồi chuyển sang giờ VN.
+    """
+    s = pd.Series(series).astype(str).str.strip()
+    s = s.where(s.str.endswith("Z") | s.str.contains(r"[+-]\d{2}:?\d{2}$", regex=True),
+                s + "Z")
+    ts = pd.to_datetime(s, format="mixed", utc=True)
+    return ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+
+
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
     """Chuẩn hoá về index=thời gian bắt đầu nến (naive, giờ VN), cột open/high/low/close/volume."""
     df = df.copy()
@@ -108,7 +146,9 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
             if pd.api.types.is_numeric_dtype(s):
                 ts = pd.to_datetime(s, unit="s" if s.iloc[0] < 1e11 else "ms", utc=True)
             else:
-                ts = pd.to_datetime(s)
+                # FireAnt trộn 2 định dạng: có 'Z' (UTC) và không 'Z' (giờ VN).
+                # pd.to_datetime thuần sẽ làm hỏng nhóm không 'Z' -> dùng _to_vn_naive.
+                ts = _to_vn_naive(s)
     if getattr(ts.dt, "tz", None) is not None:
         ts = ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
     df.index = pd.DatetimeIndex(ts, name="time")
@@ -190,7 +230,9 @@ class FireAntProvider:
     )
     URL = "wss://tradestation.fireant.vn/quote"
 
-    def __init__(self, days=100):
+    def __init__(self, days=5):
+        # days mặc định = 5 (FireAnt trả 0 nến nếu window < 3 ngày).
+        # Có thể nâng lên 100+ để đủ nến cho ATR 100 trên khung 1h nếu cần.
         self.days = days
         self.token = os.getenv("FIREANT_TOKEN", "").strip() or os.getenv("FIREANT_API_TOKEN", "").strip()
         env_path = ROOT / ".env"
@@ -201,7 +243,13 @@ class FireAntProvider:
                     break
 
     def fetch_1m(self):
-        from fireant_get_bars import fetch_bars
+        """Lấy nến 1m từ FireAnt (gọi thẳng, không qua data_feed).
+
+        Lưu ý: data_feed.fetch_1m() sẽ gọi lại hàm này khi provider=None.
+        Khi provider được truyền vào data_feed, hàm này KHÔNG được gọi lại
+        data_feed để tránh vòng lặp vô hạn.
+        """
+        import fireant_get_bars as fg
         token = self.token
         if not token:
             try:
@@ -209,7 +257,7 @@ class FireAntProvider:
                 token = get_token()
             except Exception:
                 token = self.TOKEN
-        raw = fetch_bars(CFG.symbol, self.days, token=token)
+        raw = fg.fetch_bars(CFG.symbol, self.days, token=token)
         return normalize(raw)
 
 
@@ -317,6 +365,9 @@ def add_indicators(bars: pd.DataFrame) -> pd.DataFrame:
         st, dr = supertrend(h, l, c, p, CFG.factor)
         bars[f"st{k}"] = st
         bars[f"dr{k}"] = dr
+    # Ghi lại độ dài ATR theo thứ tự chỉ báo để pre_alert biết đường nào là
+    # đường gần nhất (ATR nhỏ = đường sát giá hơn).
+    bars.attrs["atr_lengths"] = tuple(CFG.atr_lengths)
     return bars
 
 
@@ -347,6 +398,9 @@ class Strategy:
         self.skipped = 0
         self.cutoff = hm(cfg.entry_cutoff)
         self.eod = hm(cfg.eod_exit)
+        # Cổng chống gửi trùng tiền cảnh báo PRE (mỗi tf/mode/side 1 lần).
+        import pre_alert as pa
+        self._gate = pa.AlertGate()
 
     # ---------- helpers ----------
     def _close_trade(self, bars, i, price, reason):
@@ -409,7 +463,71 @@ class Strategy:
             return None
         return float(lvl)
 
+    def _tp_options(self, bars, i, side, flipped, entry_est, risk):
+        """Tính SẴN cả 3 mức TP để người dùng tự chọn.
+
+        Trả về list các dict: {"mode", "label", "price", "points"}.
+        * rr      -> TP = entry ± risk × RR
+        * swing   -> đỉnh/đáy gần nhất (lookback)
+        * prev_st -> đỉnh/đáy của chu kỳ ST trước
+
+        Điểm TP tính theo giá vào DỰ KIẾN (giá đóng nến báo hiệu) — vào lệnh thật
+        sẽ vào ở GIÁ MỞ nến kế tiếp nên điểm thực tế lệch nhẹ.
+        """
+        opts = []
+        entry = float(entry_est)
+        side = 1 if side > 0 else -1
+
+        # --- 1. Theo RR ---
+        rr_tp = entry + side * self.cfg.rr * max(risk, 0.5)
+        opts.append(dict(mode="rr", label="Theo RR", price=float(rr_tp),
+                         points=round(side * (rr_tp - entry), 1)))
+
+        # --- 2 & 3. Đỉnh/đáy gần nhất và chu kỳ ST trước ---
+        hi, lo = bars["high"].values, bars["low"].values
+
+        a = max(0, i - self.cfg.swing_lookback)
+        swing_lvl = hi[a:i + 1].max() if side > 0 else lo[a:i + 1].min()
+        if side * (swing_lvl - entry) >= self.cfg.min_tp_points:
+            opts.append(dict(mode="swing", label="Đỉnh/đáy gần nhất",
+                             price=float(swing_lvl),
+                             points=round(side * (swing_lvl - entry), 1)))
+
+        prev_lvl = None
+        col = bars[f"dr{flipped[0]}"].values[:i + 1]
+        changes = np.where(col[1:] != col[:-1])[0] + 1
+        if len(changes) >= 2:
+            start = changes[-2]
+            prev_lvl = hi[start:i + 1].max() if side > 0 else lo[start:i + 1].min()
+        if prev_lvl is not None and side * (prev_lvl - entry) >= self.cfg.min_tp_points:
+            opts.append(dict(mode="prev_st", label="Chu kỳ ST trước",
+                             price=float(prev_lvl),
+                             points=round(side * (prev_lvl - entry), 1)))
+
+        return opts
+
     # ---------- xử lý 1 nến đã đóng ----------
+    def _pre_signal(self, bars: pd.DataFrame, i: int, close: float):
+        """Tiền cảnh báo: giá áp sát đường ST -> sắp có điểm vào lệnh.
+
+        Dùng AlertGate để không gửi trùng mỗi nến khi giá đứng cạnh đường.
+        Ngưỡng lấy từ cfg.pre_alert_distance (điểm), 0 = tắt.
+        """
+        thr = getattr(self.cfg, "pre_alert_distance", 0)
+        if not thr or float(thr) <= 0:
+            return None
+        import pre_alert as pa
+        info = pa.detect(bars, i, mode=self.mode, threshold=thr)
+        if not info:
+            return None
+        # Chống spam: mỗi (tf, mode, side) chỉ báo 1 lần cho tới khi giá rời xa
+        key = (self.tf, self.mode, info["side"])
+        if not self._gate.should_notify(key, info["distance"], thr):
+            return None
+        return dict(type="PRE_SIGNAL", side=info["side"], price=info["price"],
+                    distance=info["distance"], band=info["band"], atr_len=info["atr_len"],
+                    n_agree=info["n_agree"], mode=self.mode, time=bars.index[i])
+
     def on_bar(self, bars: pd.DataFrame, i: int):
         ev = []
         if i < 1:
@@ -456,11 +574,19 @@ class Strategy:
                 self.pending_exit = reason
                 exited_now = True
                 ev.append(dict(type="EXIT_SIGNAL", side=side, reason=reason, price=c, time=bars.index[i]))
+        # (3.5) TIỀN CẢNH BÁO: giá đang áp sát đường ST -> sắp có điểm vào lệnh.
+        # Chỉ báo khi KHÔNG đang có lệnh (đang có lệnh thì cảnh báo vô nghĩa).
+        if self.pos is None and not exited_now:
+            pre = self._pre_signal(bars, i, c)
+            if pre:
+                ev.append(pre)
         # (4) tìm tín hiệu vào lệnh mới
         if self.pos is None and self.pending_entry is None and not exited_now and t_min < self.cutoff:
             sg = self._signal(bars, i)
             if sg:
                 side, flipped, st_now = sg
+                # Đường ST vừa đảo chiều -> mở khoá cảnh báo PRE cho hướng mới.
+                self._gate.on_flip((self.tf, self.mode, side))
                 sl_ref = max(st_now[flipped]) if side > 0 else min(st_now[flipped])
                 dist = abs(c - sl_ref)
                 if dist >= cfg.max_sl_points:
@@ -468,10 +594,13 @@ class Strategy:
                     ev.append(dict(type="SKIPPED", side=side, price=c, dist=dist, time=bars.index[i]))
                 else:
                     tp = self._tp_level(bars, i, side, flipped, c)
+                    # Tính SẴN cả 3 mức TP -> người dùng tự chọn, không cần cài đặt.
+                    risk = max(abs(c - sl_ref), 0.5)
+                    tp_opts = self._tp_options(bars, i, side, flipped, c, risk)
                     self.pending_entry = dict(side=side, flipped=flipped, sl_ref=float(sl_ref), tp=tp,
                                               date=bars.index[i].date())
                     ev.append(dict(type="ENTRY_SIGNAL", side=side, price=c, sl_st=float(sl_ref), tp=tp,
-                                   dist=dist, time=bars.index[i]))
+                                   tp_options=tp_opts, dist=dist, time=bars.index[i]))
         return ev
 
 
@@ -609,15 +738,44 @@ def telegram(msg):
         print("Telegram lỗi:", e)
 
 
+def fmt_tp_options(opts, entry=None):
+    """Định dạng 3 mức TP gợi ý thành text nhiều dòng.
+
+    Mỗi dòng: tên phương án · giá TP · (+/- điểm) và tỷ lệ R nếu tính được.
+    """
+    opts = opts or []
+    if not opts:
+        return f"TP dự kiến: RR {CFG.rr}\n"
+    lines = ["📊 3 mức TP gợi ý (chọn 1):"]
+    for i, o in enumerate(opts, 1):
+        price = o.get("price")
+        pts = o.get("points")
+        line = f"{i}. {o.get('label')} — {price:.1f}"
+        if pts is not None:
+            line += f" ({pts:+.1f}đ)"
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
 def fmt_event(s: Strategy, e):
-    tag = f"[{s.label}{' ★' if s.tf == CFG.main_tf else ''} | mode {s.mode} | TP {s.tp_mode}]"
+    tag = f"[{s.label}{' ★' if s.tf == CFG.main_tf else ''} | mode {s.mode}]"
     side = "LONG" if e.get("side", 0) > 0 else "SHORT"
     t = e["time"].strftime("%d/%m %H:%M")
     if e["type"] == "ENTRY_SIGNAL":
-        tp = f"{e['tp']:.1f}" if e["tp"] else f"RR {CFG.rr}"
         return (f"🔔 {tag}\nTÍN HIỆU {side} (nến đóng {t})\nGiá đóng: {e['price']:.1f}\n"
-                f"Đường ST bị phá: {e['sl_st']:.1f} (cách {e['dist']:.1f}đ)\nTP dự kiến: {tp}\n"
+                f"Đường ST bị phá: {e['sl_st']:.1f} (cách {e['dist']:.1f}đ)\n"
+                f"{fmt_tp_options(e.get('tp_options'), e.get('price'))}"
                 f"👉 Vào ở GIÁ MỞ nến kế tiếp")
+    if e["type"] == "PRE_SIGNAL":
+        # Tiền cảnh báo: giá đang áp sát đường ST -> sắp có điểm vào lệnh.
+        atr_txt = f" (ATR {e['atr_len']})" if e.get("atr_len") else ""
+        agree = ""
+        if e.get("n_agree"):
+            agree = f"\nSố đường cùng hướng: {e['n_agree']}/4"
+        return (f"⚠️ {tag}\nSẮP CÓ ĐIỂM VÀO LỆNH {side}{atr_txt}\n"
+                f"Nến đóng {t} — giá {e['price']:.1f}\n"
+                f"Còn {e['distance']:.1f}đ tới đường ST {e['band']:.1f}{agree}\n"
+                f"👉 Chuẩn bị vào lệnh {side}")
     if e["type"] == "FILLED":
         return (f"✅ {tag}\nĐã vào {side} @ {e['price']:.1f} ({t})\nSL: đóng nến phá đường ST {e['sl_st']:.1f} "
                 f"hoặc phá {'đáy' if e['side'] > 0 else 'đỉnh'} nến vào lệnh\nTP: {e['tp']:.1f}")
@@ -638,27 +796,42 @@ def in_session(now: datetime):
 
 
 # ============================== GIAO DIỆN WEB (dashboard) ==============================
-STATE = {"lock": threading.Lock(), "tf": {}, "events": deque(maxlen=200), "meta": {}}
+STATE = {"lock": threading.Lock(), "tf": {}, "events": deque(maxlen=200), "meta": {},
+         # Tiền cảnh báo đang "nóng": khóa (tf,mode,side) -> thông tin PRE gần nhất.
+         # Chỉ giữ các mục còn trong ngưỡng cảnh báo; đã hết hạn thì bị xoá.
+         "pre": {}}
 
 
 def _ts(t):  # hiển thị giờ VN trên chart (lightweight-charts coi là UTC)
     return calendar.timegm(t.timetuple())
 
 
+def _r(v, nd=2):
+    """Làm tròn số thập phân trước khi serialize (tiết kiệm ~218KB, không ảnh hưởng hiển thị)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if f != f or f in (float("inf"), float("-inf")):   # NaN / inf
+        return None
+    return round(f, nd)
+
+
 def snapshot_tf(tf, bars, strategies):
     n = len(CFG.atr_lengths)
     tail = bars  # toàn bộ lịch sử đã nạp (giữ nguyên trục thời gian thật, không làm giả gap)
-    candles = [dict(time=_ts(t), open=r.open, high=r.high, low=r.low, close=r.close) for t, r in tail.iterrows()]
+    candles = [dict(time=_ts(t), open=_r(r.open), high=_r(r.high), low=_r(r.low), close=_r(r.close))
+               for t, r in tail.iterrows()]
     lines = []
     for k in range(n):
         pts = []
         for t, v, d in zip(tail.index, tail[f"st{k}"].values, tail[f"dr{k}"].values):
             if not np.isnan(v):
                 # FireAnt/TradingView: màu theo HƯỚNG của đường (dr), không theo vị trí so với giá.
-                pts.append(dict(time=_ts(t), value=float(v), dir=int(d)))
+                pts.append(dict(time=_ts(t), value=_r(v), dir=int(d)))
         lines.append(pts)
     last = bars.iloc[-1]
-    cur = [dict(length=CFG.atr_lengths[k], value=None if np.isnan(last[f"st{k}"]) else float(last[f"st{k}"]),
+    cur = [dict(length=CFG.atr_lengths[k], value=_r(last[f"st{k}"]) if not np.isnan(last[f"st{k}"]) else None,
                 dir=int(last[f"dr{k}"])) for k in range(n)]
     modes = {}
     for (f, mode), s in strategies.items():
@@ -666,14 +839,14 @@ def snapshot_tf(tf, bars, strategies):
             continue
         pos = None
         if s.pos is not None:
-            pos = dict(side=s.pos.side, entry=s.pos.entry, tp=s.pos.tp, sl_st=s.pos.sl_ref,
-                       ref=s.pos.ref_low if s.pos.side > 0 else s.pos.ref_high,
+            pos = dict(side=s.pos.side, entry=_r(s.pos.entry), tp=_r(s.pos.tp), sl_st=_r(s.pos.sl_ref),
+                       ref=_r(s.pos.ref_low if s.pos.side > 0 else s.pos.ref_high),
                        since=s.pos.entry_time.strftime("%H:%M"))
         modes[mode] = dict(pos=pos, pending_entry=None if not s.pending_entry else
                            ("LONG" if s.pending_entry["side"] > 0 else "SHORT"),
                            pending_exit=s.pending_exit, skipped=s.skipped)
-    return dict(tf=tf, bar_time=bars.index[-1].strftime("%d/%m %H:%M"), close=float(last["close"]),
-                prev_close=float(bars["close"].iat[-2]), candles=candles, lines=lines, current=cur, modes=modes)
+    return dict(tf=tf, bar_time=bars.index[-1].strftime("%d/%m %H:%M"), close=_r(last["close"]),
+                prev_close=_r(bars["close"].iat[-2]), candles=candles, lines=lines, current=cur, modes=modes)
 
 
 def safe_json(obj):
@@ -684,7 +857,10 @@ def safe_json(obj):
     return raw.encode("utf-8")
 
 
-def dashboard_json():
+def dashboard_json(tf=None, limit=0):
+    """tf=None -> gửi toàn bộ. tf="5" -> chỉ gửi candles/lines của khung đó
+    (các khung khác chỉ gửi phần nhỏ: current/modes/bar_time/close) => payload giảm mạnh.
+    limit>0 -> chỉ giữ N nến mới nhất."""
     with STATE["lock"]:
         trades = []
         for s in STATE.get("strategies", {}).values():
@@ -695,541 +871,151 @@ def dashboard_json():
                                    exit_time=t["exit_time"].strftime("%d/%m %H:%M"),
                                    sort=t["exit_time"].isoformat()))
         trades.sort(key=lambda x: x["sort"], reverse=True)
-        out = dict(meta=STATE["meta"], tf=STATE["tf"], events=list(STATE["events"])[::-1],
-                   trades=trades[:100], config=dict(
+        tf_out = {}
+        for k, snap in STATE["tf"].items():
+            if tf is not None and str(k) != str(tf):
+                # Khung không được chọn: bỏ candles/lines (phần nặng), giữ phần tóm tắt.
+                slim = {kk: vv for kk, vv in snap.items() if kk not in ("candles", "lines")}
+                tf_out[k] = slim
+            else:
+                snap = dict(snap)
+                if limit and limit > 0:
+                    snap["candles"] = snap.get("candles", [])[-limit:]
+                    snap["lines"] = [pts[-limit:] for pts in snap.get("lines", [])]
+                tf_out[k] = snap
+        out = dict(meta=STATE["meta"], tf=tf_out, events=list(STATE["events"])[::-1],
+                   trades=trades[:100],
+                   pre=list(STATE.get("pre", {}).values()),
+                   config=dict(
                        symbol=CFG.symbol, factor=CFG.factor, atr=list(CFG.atr_lengths), max_sl=CFG.max_sl_points,
                        rr=CFG.rr, max_lag=CFG.max_lag_minutes, main_tf=CFG.main_tf, alert_all=CFG.alert_other_tfs,
-                       tp_mode=STATE.get("tp_mode"), modes=list(CFG.live_modes), timeframes=list(CFG.timeframes)))
+                       tp_mode=STATE.get("tp_mode"), modes=list(CFG.live_modes), timeframes=list(CFG.timeframes),
+                       pre_alert_distance=CFG.pre_alert_distance))
         return safe_json(out)
 
 
-# Giao diện web được nhúng sẵn trong file này (không cần file HTML riêng)
-DASHBOARD_HTML = r'''<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bảng Supertrend VN30F1M</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="/chartlib.js?v=20261130c"></script>
-<style>
-:root{
-  --bg:#e9edf1; --panel:#ffffff; --ink:#13202b; --muted:#5d6b78; --line:#d3dae1;
-  --up:#087f52; --up-bg:#e1f3ea; --down:#cc2f27; --down-bg:#fbe6e4; --wait:#a8690b; --wait-bg:#fbefd8;
-  --accent:#1f4e79; --chart-grid:#edf0f3;
-  color-scheme:light;
-}
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#10171e; --panel:#18222c; --ink:#e6edf3; --muted:#92a1af; --line:#2b3947;
-    --up:#34c48a; --up-bg:#143629; --down:#ff6b62; --down-bg:#3d1c1a; --wait:#e8ac4f; --wait-bg:#3a2d12;
-    --accent:#7db4e6; --chart-grid:#202c37;
-    color-scheme:dark;
-  }
-}
-*{box-sizing:border-box}
-html{background:var(--bg)}
-body{margin:0;font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);
-  background:var(--bg);font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
-button{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wrap{max-width:1320px;margin:0 auto;padding:18px 20px 40px}
+# Giao diện web nằm ở thư mục web/ (index.html + app.js + style trong file HTML).
+# File .py chỉ lo phục vụ, không nhúng HTML nữa => sửa giao diện không phải đụng vào bot.
+WEB_DIR = ROOT / "web"
 
-/* đầu trang */
-.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 36px;padding-bottom:16px;border-bottom:2px solid var(--ink)}
-.sym{font-size:15px;font-weight:600;color:var(--muted)}
-.price{font-size:46px;font-weight:700;letter-spacing:-.02em;line-height:1}
-.chg{font-size:18px;font-weight:600;margin-left:10px}
-.up{color:var(--up)} .down{color:var(--down)}
-.status{display:flex;flex-wrap:wrap;gap:8px 22px;margin-left:auto;color:var(--muted);font-size:13px}
-.status b{color:var(--ink);font-weight:600}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:6px}
-.dot.ok{background:var(--up)} .dot.error{background:var(--down)} .dot.starting{background:var(--wait)}
-.banner{margin-top:14px;padding:12px 14px;background:var(--down-bg);color:var(--down);border-left:4px solid var(--down);font-weight:500}
-.banner small{display:block;color:var(--ink);font-weight:400;margin-top:2px;word-break:break-word}
-.banner.info{background:var(--wait-bg);color:var(--wait);border-color:var(--wait)}
 
-/* thẻ khung giờ */
-.tfs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
-.tf{all:unset;display:block;cursor:pointer;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px 12px}
-.tf:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.tf[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
-.tf-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.tf-name{font-size:20px;font-weight:700}
-.main-tag{margin-left:8px;font-size:12px;font-weight:600;padding:1px 7px;border-radius:3px;background:var(--ink);color:var(--panel);vertical-align:3px}
-.ref-tag{margin-left:8px;font-size:12px;font-weight:400;color:var(--muted);vertical-align:2px}
-.tf.ref{opacity:.82}
-.tf-verdict{font-size:13px;font-weight:600;padding:2px 8px;border-radius:3px}
-.tf-verdict.up{background:var(--up-bg)} .tf-verdict.down{background:var(--down-bg)}
-.tf-verdict.mix{background:var(--bg);color:var(--muted)}
-.tf-sub{color:var(--muted);font-size:12.5px;margin-top:1px}
-.st-ladder{display:grid;gap:3px;margin:8px 0 4px}
-.st-row{display:grid;grid-template-columns:54px 1fr auto 14px;gap:6px;align-items:baseline;padding:3px 7px;border-left:3px solid var(--muted);background:var(--bg);border-radius:3px;font-size:12.5px;font-variant-numeric:tabular-nums}
-.st-row.up{border-left-color:var(--up);color:var(--up)} .st-row.down{border-left-color:var(--down);color:var(--down)}
-.st-k{color:var(--muted);font-weight:600} .st-v{font-weight:700} .st-d{color:var(--muted);font-size:11.5px} .st-ar{text-align:right}
-.modes{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;display:grid;gap:4px}
-.mode{display:flex;gap:6px;align-items:baseline;font-size:12.5px}
-.mode .m{flex:none;width:auto;color:var(--muted)}   /* gần badge, không cột cố định rộng */
-.mode .body{flex:1}
-.bang{display:inline-flex;align-items:center;justify-content:center;flex:none;
-  width:16px;height:16px;border-radius:50%;background:var(--wait);color:#fff;
-  font-size:12px;font-weight:800;line-height:1;margin-left:6px;
-  box-shadow:0 0 0 0 rgba(168,105,11,.55);animation:bang-pulse 1.6s ease-out infinite}
-@keyframes bang-pulse{
-  0%{box-shadow:0 0 0 0 rgba(168,105,11,.55);transform:scale(1)}
-  70%{box-shadow:0 0 0 6px rgba(168,105,11,0);transform:scale(1.08)}
-  100%{box-shadow:0 0 0 0 rgba(168,105,11,0);transform:scale(1)}
-}
-@media (prefers-reduced-motion:reduce){.bang{animation:none}}
-.tag{padding:0 6px;border-radius:3px;font-weight:600;font-size:12.5px}
-.tag.long{background:var(--up-bg);color:var(--up)} .tag.short{background:var(--down-bg);color:var(--down)}
-.tag.wait{background:var(--wait-bg);color:var(--wait)}
-.idle{color:var(--muted)}
+def _web_file(name):
+    # Đọc file trong web/ và đoán kiểu nội dung theo đuôi file.
+    p = WEB_DIR / name
+    ctype = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".ico": "image/x-icon",
+        ".woff2": "font/woff2",
+    }.get(p.suffix.lower(), "application/octet-stream")
+    return p.read_bytes(), ctype
 
-/* chart + nhật ký */
-.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;margin-top:12px;align-items:start}
-@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:6px}
-.card h2{margin:0;padding:12px 14px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.card h2 span{font-weight:400;color:var(--muted);font-size:12.5px}
-#chart{height:430px}
-.legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
-.legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:#0b7a0b}
-.log{max-height:476px;overflow:auto}
-.ev{padding:9px 14px;border-bottom:1px solid var(--line)}
-.ev:last-child{border-bottom:0}
-.ev-h{display:flex;justify-content:space-between;gap:8px;font-weight:600}
-.ev-h time{font-weight:400;color:var(--muted);font-size:12px}
-.ev pre{margin:3px 0 0;font:inherit;font-size:12.5px;color:var(--muted);white-space:pre-wrap}
-.empty{padding:22px 14px;color:var(--muted)}
 
-/* bảng lệnh */
-.sumline{display:flex;flex-wrap:wrap;gap:6px 26px;padding:10px 14px;border-bottom:1px solid var(--line)}
-.sumline div{color:var(--muted);font-size:12.5px} .sumline b{display:block;color:var(--ink);font-size:18px}
-.scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{padding:8px 14px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
-th{font-weight:600;color:var(--muted);font-size:12.5px}
-td.r,th.r{text-align:right}
-tr:last-child td{border-bottom:0}
+# ============================== API DỮ LIỆU NGƯỜI DÙNG ==============================
+# Lớp dữ liệu riêng (tài khoản / cài đặt / nhật ký lệnh) lưu trong SQLite.
+# Cùng file DB này được MCP server @database-mcp/sqlite đọc-ghi,
+# nên tên bảng/cột phải giữ ổn định (xem src/user_store.py).
 
-/* backtest */
-.bt-form{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;padding:12px 14px;border-bottom:1px solid var(--line)}
-.bt-form label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
-.bt-form input[type=number]{width:96px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit}
-.bt-form .chk{flex-direction:row;align-items:center;gap:5px;color:var(--ink);font-size:13.5px}
-.bt-form fieldset{border:0;margin:0;padding:0;display:flex;gap:12px;align-items:center}
-.bt-form legend{float:left;margin-right:10px;font-size:12.5px;color:var(--muted)}
-.btn{padding:8px 18px;border:0;border-radius:4px;background:var(--ink);color:var(--panel);font-weight:600;cursor:pointer}
-.btn:disabled{opacity:.5;cursor:wait}
-.bar{height:4px;background:var(--line)} .bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
-.bt-note{padding:10px 14px;color:var(--muted);font-size:12.5px}
-tr.pick{cursor:pointer} tr.pick:hover td{background:var(--bg)} tr.pick[aria-selected="true"] td{background:var(--bg);font-weight:600}
-.eq{padding:10px 14px 4px} .eq svg{width:100%;height:170px;display:block}
-.eq text{font-family:inherit;font-size:11px;fill:var(--muted)}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header class="top">
-    <div>
-      <div class="sym" id="sym">VN30F1M</div>
-      <div><span class="price" id="price">–</span><span class="chg" id="chg"></span></div>
-    </div>
-    <div class="status" id="status"></div>
-    <button class="btn" id="notifBtn" style="margin-left:auto;white-space:nowrap" title="Bật thông báo khi có tín hiệu mới">🔔 Bật thông báo</button>
-  </header>
-  <div id="notice"></div>
+def me_json(handler=None):
+    """Thông tin người dùng hiện tại + toàn bộ cài đặt.
 
-  <section class="tfs" id="tfs" aria-label="Trạng thái theo khung giờ"></section>
+    Nếu OAuth đã bật và chưa đăng nhập -> ok=False, code=unauthorized.
+    Nếu OAuth chưa bật (chạy local) -> dùng user mặc định.
+    """
+    return webapi.get_me(handler)
 
-  <section class="main">
-    <div class="card">
-      <h2><span style="color:var(--ink);font-weight:700;font-size:15px" id="chartTitle">Biểu đồ</span><span id="chartSub"></span></h2>
-      <div id="chart" role="img" aria-label="Biểu đồ nến và 4 đường Supertrend"></div>
-      <div class="legend" id="legend"></div>
-    </div>
-    <div class="card">
-      <h2>Nhật ký tín hiệu <span id="evCount"></span></h2>
-      <div class="log" id="log"></div>
-    </div>
-  </section>
 
-  <section class="card" style="margin-top:12px" id="btcard">
-    <h2>Backtest <span id="btInfo">chạy trên dữ liệu 1 phút của nguồn đang dùng</span></h2>
-    <div class="bt-form">
-      <fieldset><legend>Khung</legend>
-        <label class="chk"><input class="btTf" type="checkbox" value="3">3m</label>
-        <label class="chk"><input class="btTf" type="checkbox" value="5" checked>5m</label>
-        <label class="chk"><input class="btTf" type="checkbox" value="15">15m</label>
-        <label class="chk"><input class="btTf" type="checkbox" value="60">1h</label>
-      </fieldset>
-      <label>SL tối đa (điểm)<input id="btSl" type="number" step="0.5" min="0.5" value="5"></label>
-      <label>RR cho TP<input id="btRr" type="number" step="0.1" min="0.2" value="1.5"></label>
-      <label>Trượt giá/chiều<input id="btSlip" type="number" step="0.1" min="0" value="0.1"></label>
-      <label>Số ngày gần nhất (0 = tất cả)<input id="btDays" type="number" step="1" min="0" value="0"></label>
-      <button class="btn" id="btGo">Chạy backtest</button>
-    </div>
-    <div class="bar" id="btBar" hidden><i style="width:0"></i></div>
-    <div id="btMsg"></div>
-    <div class="scroll" id="btTableWrap" hidden><table>
-      <thead><tr><th>Khung</th><th>Chế độ</th><th>Kiểu TP</th><th class="r">Số lệnh</th><th class="r">Bỏ qua</th><th class="r">Thắng</th><th class="r">Tổng điểm</th><th class="r">TB/lệnh</th><th class="r">PF</th><th class="r">Sụt vốn tối đa</th></tr></thead>
-      <tbody id="btRows"></tbody>
-    </table></div>
-    <div class="eq" id="btEq" hidden></div>
-    <div class="scroll" id="btTrWrap" hidden><table>
-      <thead><tr><th>Vào</th><th>Ra</th><th>Hướng</th><th class="r">Giá vào</th><th class="r">Giá ra</th><th>Lý do</th><th class="r">Điểm</th></tr></thead>
-      <tbody id="btTrades"></tbody>
-    </table></div>
-  </section>
+def journal_json(handler=None):
+    return webapi.get_journal(handler)
 
-  <section class="card" style="margin-top:12px">
-    <h2>Lệnh đã đóng <span>tính theo điểm, đã trừ trượt giá</span></h2>
-    <div class="sumline" id="sum"></div>
-    <div class="scroll"><table>
-      <thead><tr><th>Đóng lúc</th><th>Khung</th><th>Chế độ</th><th>Hướng</th><th class="r">Giá vào</th><th class="r">Giá ra</th><th>Lý do</th><th class="r">Điểm</th></tr></thead>
-      <tbody id="trades"></tbody>
-    </table></div>
-  </section>
-</div>
 
-<script>
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmt = (v, d=1) => v == null ? "–" : Number(v).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
-const tfName = tf => Number(tf) === 60 ? "1 giờ" : tf + " phút";
-const REASON = {SL_ST:"Gãy đường Supertrend", SL_CANDLE:"Gãy nến vào lệnh", TP:"Chốt lời", EOD:"Hết phiên", OVERNIGHT:"Qua ngày"};
-const EVNAME = {ENTRY_SIGNAL:"Tín hiệu vào lệnh", FILLED:"Đã vào lệnh", EXIT_SIGNAL:"Tín hiệu thoát", CLOSED:"Đã thoát lệnh", SKIPPED:"Bỏ qua tín hiệu"};
+def _json_body(handler):
+    """Đọc body JSON của request. Trả về dict (rỗng nếu body rỗng/lỗi)."""
+    try:
+        n = int(handler.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return {}
+    raw = handler.rfile.read(n)
+    # Client (trình duyệt) gửi UTF-8; vài client dòng lệnh trên Windows lại gửi
+    # byte theo codepage cũ (cp1252/latin-1) -> decode utf-8 sẽ lỗi.
+    # Khi đó thử khoảng lại: decode theo latin-1 rồi encode lại utf-8 để khôi
+    # phục đúng ký tự Unicode, thay vì lưu chuỗi "?" mất dấu.
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("latin-1").encode("utf-8").decode("utf-8")
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            text = raw.decode("latin-1")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Body không phải JSON hợp lệ: {e}")
+    if not isinstance(data, dict):
+        raise ValueError("Body phải là JSON object")
+    return data
 
-let state = null, selected = null, lastSig = "", chart, candle, lineSeries = [], priceLines = [];
-let lastOkAt = 0;
-const tfKeys = () => {
-  const configured = (state.config.timeframes || []).map(String);
-  const avail = configured.filter(k => state.tf[k]);
-  return avail.length ? avail : Object.keys(state.tf).sort((a, b) => a - b);
-};
 
-/* ---------- biểu đồ ---------- */
-function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
-function initChart(){
-  if (chart || typeof LightweightCharts === "undefined") return;
-  chart = LightweightCharts.createChart($("chart"), {
-    autoSize:true,
-    layout:{background:{type:"solid", color:css("--panel")}, textColor:css("--muted"), fontFamily:"Be Vietnam Pro, system-ui, sans-serif"},
-    grid:{vertLines:{color:css("--chart-grid")}, horzLines:{color:css("--chart-grid")}},
-    rightPriceScale:{borderColor:css("--line")},
-    timeScale:{borderColor:css("--line"), timeVisible:true, secondsVisible:false},
-    crosshair:{mode:0}
-  });
-  candle = chart.addCandlestickSeries({upColor:css("--up"), downColor:css("--down"), borderVisible:false,
-    wickUpColor:css("--up"), wickDownColor:css("--down")});
-  // lineSeries được tạo theo từng ĐOẠN xu hướng trong drawChart() (xem setSupertrendLines).
-}
-const ST_UP = "#0b7a0b", ST_DN = "#8b1111";   // xanh sẫm / đỏ sẫm giống FireAnt
-/* Vẽ mỗi đoạn xu hướng bằng một LineSeries riêng => ngắt hẳn tại nến đảo chiều.
-   light-charts nối các điểm liên tiếp, nên dùng nhiều series là cách duy nhất
-   để không có đoạn thẳng đứng giữa mức cũ và mức mới. */
-function setSupertrendLines(t){
-  lineSeries.forEach(s => chart.removeSeries(s));
-  lineSeries = [];
-  t.lines.forEach(pts => {
-    if (!pts.length) return;
-    let seg = [];
-    let dir = null;
-    const flush = () => {
-      if (!seg.length) return;
-      lineSeries.push(chart.addLineSeries({lineWidth:3, color: dir > 0 ? ST_UP : ST_DN,
-        priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}));
-      lineSeries[lineSeries.length - 1].setData(seg);
-      seg = [];
-    };
-    for (const p of pts){
-      if (p.value == null) continue;             // phòng trường hợp có điểm rỗng
-      if (dir !== null && p.dir !== dir){        // đảo chiều: chốt đoạn cũ, mở đoạn mới (không nối)
-        flush();
-      }
-      dir = p.dir;
-      seg.push({time:p.time, value:p.value});
-    }
-    flush();
-  });
-}
-function drawChart(){
-  const t = state.tf[selected];
-  if (!t) return;
-  if (!chart){
-    $("chart").innerHTML = '<div class="empty">Không tải được thư viện biểu đồ (cần internet để tải lightweight-charts). Các thẻ khung giờ bên trên vẫn hoạt động.</div>';
-    return;
-  }
-  const sig = selected + "|" + t.bar_time + "|" + t.close + "|" + JSON.stringify(t.modes);
-  if (sig === lastSig) return;
-  const firstDraw = lastSig === "" || !lastSig.startsWith(selected + "|");
-  lastSig = sig;
-  const range = firstDraw ? null : chart.timeScale().getVisibleLogicalRange();
-  candle.setData(t.candles);
-  const up = css("--up"), dn = css("--down");
-  setSupertrendLines(t);
-  priceLines.forEach(l => candle.removePriceLine(l)); priceLines = [];
-  Object.entries(t.modes).forEach(([m, md]) => {
-    if (!md.pos) return;
-    const s = md.pos.side > 0 ? "Long" : "Short";
-    priceLines.push(candle.createPriceLine({price:md.pos.entry, color:css("--accent"), lineWidth:1, lineStyle:0, axisLabelVisible:true, title:`${m} ${s}`}));
-    if (md.pos.tp) priceLines.push(candle.createPriceLine({price:md.pos.tp, color:up, lineWidth:1, lineStyle:2, axisLabelVisible:true, title:`${m} TP`}));
-    priceLines.push(candle.createPriceLine({price:md.pos.sl_st, color:dn, lineWidth:1, lineStyle:2, axisLabelVisible:true, title:`${m} SL`}));
-  });
-  if (range) chart.timeScale().setVisibleLogicalRange(range); else chart.timeScale().fitContent();
-  $("chartTitle").textContent = `VN30F1M · ${tfName(selected)}`;
-  $("chartSub").textContent = `Nến đóng gần nhất ${t.bar_time}`;
-}
+def _api_response(payload, status=200):
+    return safe_json(payload), status
 
-/* ---------- thang Supertrend (4 dòng rõ ràng) ---------- */
-function ladder(t){
-  const cur = t.current.filter(c => c.value != null);
-  if (!cur.length) return "";
-  const rows = cur.slice().sort((a,b) => a.length - b.length).map(c => {
-    const dy = c.value - t.close;
-  const isUp = c.dir > 0;
-  const pos = Math.abs(dy) < 0.05 ? "tại giá" : (dy > 0 ? "trên giá" : "dưới giá");
-  const dir = isUp ? "Tăng" : "Giảm";
-  return `<div class="st-row ${isUp?"up":"down"}"><span class="st-k">ATR ${c.length}</span>` +
-    `<span class="st-v">${fmt(c.value)}</span><span class="st-d">${dir} · ${pos}</span>` +
-    `<span class="st-ar">${isUp?"▲":"▼"}</span></div>`;
-  }).join("");
-  return `<div class="st-ladder">${rows}</div>`;
-}
 
-function verdict(t){
-  const u = t.current.filter(c => c.dir > 0).length, n = t.current.length;
-  if (u === n) return ['up', `Tăng ${n}/${n}`];
-  if (u === 0) return ['down', `Giảm ${n}/${n}`];
-  return ['mix', `${u} tăng · ${n-u} giảm`];
-}
+def handle_user_post(path, handler):
+    """Xử lý các API ghi dữ liệu người dùng. Trả (body_bytes, status)."""
+    try:
+        data = _json_body(handler)
+    except ValueError as e:
+        return _api_response(dict(ok=False, error=str(e)), 400)
 
-function modeLine(m, md){
-  const tip = m === "A" ? "Entry: cả 4 đường cùng đổi hướng" : "Entry: chạm đường gần giá nhất";
-  let body;
-  if (md.pos){
-    const long = md.pos.side > 0;
-    body = `<span class="tag ${long?'long':'short'}">${long?'Long':'Short'}</span> vào ${fmt(md.pos.entry)}` +
-           ` · TP ${fmt(md.pos.tp)} · SL ${fmt(md.pos.sl_st)}` + (md.pending_exit ? ` <span class="tag wait">sắp thoát</span>` : "");
-  } else if (md.pending_entry){
-    body = `<span class="tag wait">Chờ vào ${md.pending_entry === "LONG" ? "Long" : "Short"}</span> ở giá mở nến kế tiếp`;
-  } else {
-    body = `<span class="idle">Chưa có tín hiệu</span>`;
-  }
-  return `<div class="mode"><span class="m">Mode ${esc(m)}<span class="bang" title="${tip}">!</span></span><span class="body">${body}</span></div>`;
-}
+    # Webhook Telegram: KHÔNG cần đăng nhập (Telegram gọi trực tiếp).
+    # Xác thực bằng secret token (nếu quản trị viên đặt TELEGRAM_WEBHOOK_SECRET).
+    if path in ("/telegram/webhook", "/telegram/poll"):
+        try:
+            if path == "/telegram/webhook":
+                return webapi.post_telegram_webhook(handler, data)
+            return webapi.post_telegram_poll(handler, data)
+        except Exception as e:
+            return _api_response(dict(ok=False, error=repr(e)), 500)
 
-function renderTFs(){
-  const box = $("tfs");
-  const keys = tfKeys();
-  if (!keys.length){ box.innerHTML = ""; return; }
-  const html = keys.map(k => {
-    const t = state.tf[k], [cls, txt] = verdict(t);
-    return `<button class="tf${k === String(state.config.main_tf) ? "" : " ref"}" data-tf="${k}" aria-pressed="${k === selected}">
-      <div class="tf-head"><span class="tf-name">${tfName(k)}${k === String(state.config.main_tf) ? '<span class="main-tag">Khung chính</span>' : '<span class="ref-tag">tham chiếu</span>'}</span><span class="tf-verdict ${cls}">${txt}</span></div>
-      <div class="tf-sub">Nến đóng ${esc(t.bar_time)}</div>
-      ${ladder(t)}
-      <div class="modes">${Object.entries(t.modes).map(([m, md]) => modeLine(m, md)).join("")}</div>
-    </button>`;
-  }).join("");
-  if (box.dataset.sig === html) return;
-  box.dataset.sig = html; box.innerHTML = html;
-  box.querySelectorAll(".tf").forEach(b => b.addEventListener("click", () => { selected = b.dataset.tf; lastSig = ""; render(); }));
-}
+    # Người dùng đang đăng nhập (session cookie). Nếu OAuth đã bật mà chưa
+    # đăng nhập -> trả 401 để client chuyển sang trang login.
+    user = auth.current_user(handler)
+    if user is None:
+        return _api_response(dict(ok=False, error="Chưa đăng nhập", code="unauthorized"), 401)
+    uid = user["id"]
 
-/* ---------- đầu trang ---------- */
-function renderTop(){
-  const meta = state.meta || {}, keys = tfKeys();
-  $("sym").textContent = `${state.config.symbol} · khung chính ${tfName(state.config.main_tf)} · hệ số ${state.config.factor} · ATR ${state.config.atr.join("/")}`;
-  if (keys.length){
-    const t = state.tf[keys[0]], d = t.close - t.prev_close;
-    $("price").textContent = fmt(t.close);
-    $("chg").textContent = `${d >= 0 ? "▲" : "▼"} ${fmt(Math.abs(d))}`;
-    $("chg").className = "chg " + (d >= 0 ? "up" : "down");
-  }
-  const stale = lastOkAt && (Date.now() - lastOkAt > 15000);
-  const st = stale ? "error" : (meta.status || "starting");
-  const idle = st === "idle";
-  const label = idle ? "Đang chờ phiên (nghỉ)" : stale ? "Mất kết nối với bot" : ({ok:"Đang quét", error:"Lỗi lấy dữ liệu", starting:"Đang khởi động"}[st] || st);
-  $("status").innerHTML =
-    `<span><span class="dot ${idle ? "wait" : st}"></span><b>${label}</b></span>` +
-    (idle && meta.idle_reason ? `<span>${esc(meta.idle_reason)}</span>` : "") +
-    (!idle && meta.updated ? `<span>Quét lúc <b>${esc(meta.updated)}</b></span>` : "") +
-    (meta.source ? `<span>Nguồn <b>${esc(meta.source)}</b></span>` : "") +
-    (meta.last_1m ? `<span>Nến 1 phút mới nhất <b>${esc(meta.last_1m)}</b></span>` : "") +
-    `<span>SL: ưu tiên gãy ST, hoặc đỉnh/đáy nến vào (gần hơn)</span>` +
-    `<span>Telegram <b>${meta.telegram ? "đã bật" : "chưa cấu hình"}</b></span>` +
-    `<span>TP <b>${esc(state.config.tp_mode || "")}</b> · SL lọc <b>&lt; ${state.config.max_sl} điểm</b></span>`;
-  let n = "";
-  if (meta.lag_min > state.config.max_lag) n += `<div class="banner info">Dữ liệu đang trễ khoảng ${meta.lag_min} phút so với thị trường nên tín hiệu có thể đến muộn. Hãy kiểm tra nguồn dữ liệu.</div>`;
-  if (meta.error) n += `<div class="banner">Không lấy được dữ liệu từ nguồn. Bot sẽ thử lại sau vài giây.<small>${esc(meta.error)}</small></div>`;
-  else if (!keys.length) n += `<div class="banner info">Đang nạp lịch sử nến để tính Supertrend. Nếu màn hình này kéo dài, hãy kiểm tra nguồn dữ liệu trong cửa sổ chạy bot.</div>`;
-  $("notice").innerHTML = n;
-}
+    try:
+        if path == "/api/prefs":
+            return webapi.post_prefs(handler, data)
+        if path == "/api/channels":
+            return webapi.post_channels(handler, data)
+        if path == "/api/telegram/link":
+            return webapi.post_telegram_link(handler, data)
+        if path == "/api/journal":
+            return webapi.post_journal(handler, data)
+        if path == "/api/journal/delete":
+            return webapi.post_journal_delete(handler, data)
 
-/* ---------- nhật ký + lệnh ---------- */
-function renderLog(){
-  const ev = state.events || [];
-  $("evCount").textContent = ev.length ? `${ev.length} gần nhất` : "";
-  $("log").innerHTML = ev.length ? ev.map(e => {
-    const lines = String(e.text || "").split("\n"), body = lines.slice(1).join("\n");
-    const cls = e.type === "ENTRY_SIGNAL" || e.type === "FILLED" ? "" : "";
-    return `<div class="ev"><div class="ev-h"><span>${esc(EVNAME[e.type] || e.type)} · ${tfName(e.tf)} · mode ${esc(e.mode)}</span><time>${esc(e.time)}</time></div>
-      <pre>${esc(body)}</pre></div>`;
-  }).join("") : `<div class="empty">Chưa có tín hiệu nào kể từ lúc bot khởi động. Khi có nến đóng thoả điều kiện, tín hiệu sẽ hiện ở đây và gửi qua Telegram.</div>`;
-}
+        if path == "/api/onboard":
+            # Với bản OAuth, tên/email lấy từ Google — chỉ lưu prefs.
+            prefs = data.get("prefs") or {}
+            if not isinstance(prefs, dict):
+                return _api_response(dict(ok=False, error="'prefs' phải là object"), 400)
+            if prefs:
+                us.set_prefs(prefs, user_id=uid)
+            return _api_response(dict(ok=True, user=user, prefs=us.get_prefs(uid)))
+    except ValueError as e:
+        return _api_response(dict(ok=False, error=str(e)), 400)
+    except Exception as e:                      # lỗi DB lạ -> 500, không làm sập server
+        return _api_response(dict(ok=False, error=repr(e)), 500)
 
-function renderTrades(){
-  const tr = state.trades || [];
-  const tot = tr.reduce((a, t) => a + t.points, 0), win = tr.filter(t => t.points > 0).length;
-  $("sum").innerHTML = tr.length
-    ? `<div>Số lệnh<b>${tr.length}</b></div><div>Tỷ lệ thắng<b>${fmt(win / tr.length * 100, 0)}%</b></div>
-       <div>Tổng điểm<b class="${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? "+" : ""}${fmt(tot)}</b></div>`
-    : `<div class="idle" style="color:var(--muted)">Chưa có lệnh nào đóng trong phiên chạy này.</div>`;
-  $("trades").innerHTML = tr.map(t => `<tr>
-    <td>${esc(t.exit_time)}</td><td>${tfName(t.tf)}</td><td>${esc(t.mode)}</td>
-    <td><span class="tag ${t.side === "LONG" ? "long" : "short"}">${t.side === "LONG" ? "Long" : "Short"}</span></td>
-    <td class="r">${fmt(t.entry)}</td><td class="r">${fmt(t.exit)}</td><td>${esc(REASON[t.reason] || t.reason)}</td>
-    <td class="r ${t.points >= 0 ? "up" : "down"}">${t.points >= 0 ? "+" : ""}${fmt(t.points)}</td></tr>`).join("");
-}
-
-function render(){
-  if (!state) return;
-  const keys = tfKeys();
-  if (!selected || !state.tf[selected]) selected = keys[0] || null;
-  renderTop(); renderTFs(); renderLog(); renderTrades();
-  if (selected){
-    $("legend").innerHTML = state.config.atr.map((a) => `<span><i></i>ATR ${a}</span>`).join("") +
-      `<span>Xanh = xu hướng tăng (dir +1) · Đỏ = xu hướng giảm (dir -1)</span>`;
-    initChart(); drawChart();
-  }
-}
-
-/* ---------- cảnh báo realtime ---------- */
-let seenEvents = null, soundOn = true, notifOn = false;
-function ting(){
-  if (!soundOn) return;
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Ctx();
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = "sine"; o.frequency.value = 880;
-    g.gain.setValueAtTime(0.18, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-    o.connect(g); g.connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + 0.45);
-  } catch (e) { /* trình duyệt có thể chặn audio trước khi tương tác */ }
-}
-const NOTIF_TYPES = ["ENTRY_SIGNAL", "FILLED", "EXIT_SIGNAL"];
-function checkAlerts(){
-  const ev = state.events || [];
-  // Mỗi sự kiện có "time" + "type" + "mode" + "tf"; dùng làm khoá duy nhất.
-  const key = e => [e.time, e.type, e.mode, e.tf].join("|");
-  const keys = ev.map(key);
-  if (seenEvents === null){ seenEvents = keys; return; }   // lần đầu: không báo tín hiệu cũ
-  const fresh = ev.filter(e => !seenEvents.includes(key(e)) && NOTIF_TYPES.includes(e.type));
-  seenEvents = keys;
-  if (!fresh.length) return;
-  const e = fresh[0], side = String(e.text || "").includes("LONG") ? "LONG" : "SHORT";
-  const first = String(e.text || "").split("\n")[0].replace(/^[^A-ZÀ-ỹ]*/, "");
-  const body = String(e.text || "").split("\n").slice(1).join("\n");
-  const title = `${EVNAME[e.type] || e.type} ${side} · ${tfName(e.tf)}`;
-  ting();
-  if (notifOn && "Notification" in window && Notification.permission === "granted"){
-    try { new Notification(title, {body: body || first, tag: key(e)}); } catch (err) {}
-  }
-}
-$("notifBtn").addEventListener("click", async () => {
-  if (!("Notification" in window)){ $("notifBtn").textContent = "⚠️ Trình duyệt không hỗ trợ"; return; }
-  const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-  notifOn = p === "granted";
-  $("notifBtn").textContent = notifOn ? "🔔 Đã bật" : "🔕 Chưa bật";
-  if (notifOn) new Notification("Đã bật cảnh báo Supertrend", {body: "Sẽ báo khi có tín hiệu mới."});
-});
-
-async function tick(){
-  try {
-    const r = await fetch("/api/state", {cache:"no-store"});
-    if (!r.ok) throw new Error(r.status);
-    state = await r.json(); lastOkAt = Date.now();
-  } catch (e) {
-    if (!state) $("notice").innerHTML = `<div class="banner">Chưa kết nối được tới bot. Hãy chạy <code>python src/vn30_supertrend_bot.py ui</code> rồi tải lại trang.</div>`;
-  }
-  checkAlerts();
-  render();
-}
-
-/* ---------- backtest ---------- */
-let bt = null, btSel = null, btTimer = null;
-const TPNAME = {rr:"Theo RR", swing:"Đỉnh/đáy gần nhất", prev_st:"Chu kỳ Supertrend trước"};
-async function btLoad(){
-  try { bt = await (await fetch("/api/bt", {cache:"no-store"})).json(); } catch (e) { return; }
-  renderBT();
-  clearTimeout(btTimer);
-  if (bt.status === "running") btTimer = setTimeout(btLoad, 1200);
-}
-async function btRun(){
-  const tfs = [...document.querySelectorAll(".btTf:checked")].map(x => x.value).join(",");
-  if (!tfs){ $("btMsg").innerHTML = '<div class="bt-note">Chọn ít nhất một khung giờ.</div>'; return; }
-  const q = new URLSearchParams({tfs, max_sl:$("btSl").value, rr:$("btRr").value, slip:$("btSlip").value, days:$("btDays").value});
-  $("btGo").disabled = true;
-  try { await fetch("/api/bt/run?" + q, {cache:"no-store"}); }
-  catch (e) { $("btGo").disabled = false; $("btMsg").innerHTML = '<div class="banner">Không gọi được bot. Hãy kiểm tra bot còn đang chạy rồi thử lại.</div>'; return; }
-  btSel = null; btLoad();
-}
-function equitySvg(c){
-  if (!c || c.length < 2) return '<div class="empty" style="padding:10px 0">Chưa đủ lệnh để vẽ đường vốn.</div>';
-  const W = 600, H = 170, L = 40, R = 8, T = 10, B = 18;
-  const lo = Math.min(0, ...c), hi = Math.max(0, ...c), span = (hi - lo) || 1;
-  const x = i => L + i / (c.length - 1) * (W - L - R), y = v => T + (hi - v) / span * (H - T - B);
-  const pts = c.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const col = c[c.length-1] >= 0 ? css("--up") : css("--down");
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Đường tích luỹ điểm theo từng lệnh">
-    <line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="${css("--line")}" stroke-width="1"/>
-    <text x="${L-6}" y="${y(hi)+4}" text-anchor="end">${fmt(hi,0)}</text><text x="${L-6}" y="${y(lo)+4}" text-anchor="end">${fmt(lo,0)}</text>
-    <text x="${L}" y="${H-3}">Lệnh 1</text><text x="${W-R}" y="${H-3}" text-anchor="end">Lệnh ${c.length}</text>
-    <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/></svg>`;
-}
-function renderBT(){
-  if (!bt) return;
-  const running = bt.status === "running";
-  $("btGo").disabled = running;
-  $("btBar").hidden = !running; if (running) $("btBar").firstChild.style.width = bt.progress + "%";
-  let msg = "";
-  if (running) msg = `<div class="bt-note">Đang chạy backtest… ${bt.progress}%</div>`;
-  else if (bt.status === "error") msg = `<div class="banner">Backtest không chạy được.<small>${esc(bt.error)}</small></div>`;
-  else if (bt.status === "idle") msg = `<div class="bt-note">Chọn khung giờ và thông số rồi bấm “Chạy backtest”. Tín hiệu xét theo giá đóng nến, vào lệnh ở giá mở nến kế tiếp.</div>`;
-  $("btMsg").innerHTML = msg;
-  const has = bt.status === "done" && bt.rows.length;
-  $("btTableWrap").hidden = $("btEq").hidden = $("btTrWrap").hidden = !has;
-  if (bt.info && bt.info.first) $("btInfo").textContent = `${bt.info.bars_1m.toLocaleString("en-US")} nến 1 phút · ${bt.info.first} – ${bt.info.last} · xong lúc ${bt.info.finished}`;
-  if (!has) return;
-  const rows = bt.rows.slice().sort((a, b) => (b.total_pts ?? -1e9) - (a.total_pts ?? -1e9));
-  if (!btSel || !bt.curves[btSel]) btSel = (rows.find(r => r.trades) || rows[0]).key;
-  $("btRows").innerHTML = rows.map(r => r.trades ? `<tr class="pick" data-k="${esc(r.key)}" aria-selected="${r.key === btSel}">
-    <td>${tfName(r.tf)}</td><td>${esc(r.mode)}</td><td>${esc(TPNAME[r.tp] || r.tp)}</td><td class="r">${r.trades}</td><td class="r">${r.skipped}</td>
-    <td class="r">${fmt(r.winrate,0)}%</td><td class="r ${r.total_pts >= 0 ? "up" : "down"}">${r.total_pts >= 0 ? "+" : ""}${fmt(r.total_pts)}</td>
-    <td class="r">${fmt(r.avg_pts,2)}</td><td class="r">${r.pf == null ? "∞" : fmt(r.pf,2)}</td><td class="r">${fmt(r.max_dd)}</td></tr>`
-    : `<tr><td>${tfName(r.tf)}</td><td>${esc(r.mode)}</td><td>${esc(TPNAME[r.tp] || r.tp)}</td><td class="r" colspan="7" style="color:var(--muted)">Không có lệnh (bỏ qua ${r.skipped} tín hiệu do SL quá xa)</td></tr>`).join("");
-  $("btRows").querySelectorAll(".pick").forEach(tr => tr.addEventListener("click", () => { btSel = tr.dataset.k; renderBT(); }));
-  $("btEq").innerHTML = equitySvg(bt.curves[btSel]);
-  const trs = bt.trades[btSel] || [];
-  $("btTrades").innerHTML = trs.slice().reverse().map(t => `<tr><td>${esc(t.entry_time)}</td><td>${esc(t.exit_time)}</td>
-    <td><span class="tag ${t.side === "LONG" ? "long" : "short"}">${t.side === "LONG" ? "Long" : "Short"}</span></td>
-    <td class="r">${fmt(t.entry)}</td><td class="r">${fmt(t.exit)}</td><td>${esc(REASON[t.reason] || t.reason)}</td>
-    <td class="r ${t.points >= 0 ? "up" : "down"}">${t.points >= 0 ? "+" : ""}${fmt(t.points)}</td></tr>`).join("");
-}
-$("btGo").addEventListener("click", btRun);
-btLoad();
-
-tick(); setInterval(tick, 3000);
-</script>
-</body>
-</html>
-'''
+    return _api_response(dict(ok=False, error="Không có API này"), 404)
 
 
 class DashHandler(BaseHTTPRequestHandler):
@@ -1242,8 +1028,31 @@ class DashHandler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        if u.path == "/api/state":
-            body, ctype = dashboard_json(), "application/json; charset=utf-8"
+        # ---- OAuth ----
+        if u.path == "/auth/google":
+            return self._auth_google()
+        if u.path == "/auth/google/callback":
+            return self._auth_callback(parse_qs(u.query))
+        if u.path == "/auth/logout":
+            return self._auth_logout()
+        if u.path == "/api/me":
+            body, ctype = me_json(self), "application/json; charset=utf-8"
+        elif u.path == "/api/journal":
+            body, ctype = journal_json(self), "application/json; charset=utf-8"
+        elif u.path == "/api/signals":
+            body = webapi.get_signals(self, parse_qs(u.query))
+            ctype = "application/json; charset=utf-8"
+        elif u.path in ("/api/health", "/healthz"):
+            body = webapi.get_health(self)
+            ctype = "application/json; charset=utf-8"
+        elif u.path == "/api/stream":
+            # Server-Sent Events — đẩy tín hiệu realtime
+            return webapi.stream_sse(self)
+        elif u.path == "/api/state":
+            q = parse_qs(u.query)
+            tf = (q.get("tf") or [None])[0]
+            lim = int((q.get("limit") or ["0"])[0] or 0)
+            body, ctype = dashboard_json(tf=tf, limit=lim), "application/json; charset=utf-8"
         elif u.path == "/chartlib.js":
             body = (ROOT / "web" / "lightweight-charts.standalone.production.js").read_bytes()
             ctype = "application/javascript; charset=utf-8"
@@ -1252,10 +1061,81 @@ class DashHandler(BaseHTTPRequestHandler):
             body, ctype = bt_json(), "application/json; charset=utf-8"
         elif u.path == "/api/bt":
             body, ctype = bt_json(), "application/json; charset=utf-8"
+        elif u.path in ("/", "/index.html"):
+            body, ctype = _web_file("index.html")
         else:
-            body, ctype = DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8"
+            # Các file tĩnh trong web/ (app.js, css, ảnh...)
+            name = u.path.lstrip("/")
+            f = WEB_DIR / name
+            if not f.is_file() or ".." in name:
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                return
+            body, ctype = _web_file(name)
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    # ------------------------------------------------------------------
+    # OAuth (Google)
+    # ------------------------------------------------------------------
+    def _redirect(self, location, extra_headers=None):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        for h in (extra_headers or []):
+            self.send_header(*h)
+        self.end_headers()
+
+    def _auth_google(self):
+        """Bắt đầu luồng đăng nhập: redirect tới Google."""
+        if not auth.oauth_enabled():
+            self._redirect("/login.html?error=oauth_disabled")
+            return
+        url, _state = auth.build_authorize_url()
+        self._redirect(url)
+
+    def _auth_callback(self, q):
+        """Google redirect về sau khi user chọn tài khoản."""
+        code = (q.get("code") or [None])[0]
+        state = (q.get("state") or [None])[0]
+        err = (q.get("error") or [None])[0]
+        if err:
+            self._redirect(f"/login.html?error={quote(err)}")
+            return
+        user, error = auth.complete_login(code, state, self)
+        if not user:
+            self._redirect(f"/login.html?error={quote(error or 'login_failed')}")
+            return
+        token, _sess = auth.login(user["id"], self)
+        cookie = auth.set_session_cookie(token, secure=auth.is_secure_request(self))
+        self._redirect("/", extra_headers=[("Set-Cookie", cookie)])
+
+    def _auth_logout(self):
+        cookie = auth.logout(self)
+        self._redirect("/login.html", extra_headers=[("Set-Cookie", cookie)])
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        allowed = ("/api/onboard", "/api/prefs", "/api/journal", "/api/journal/delete",
+                   "/api/channels", "/api/telegram/link",
+                   "/telegram/webhook", "/telegram/poll")
+        if u.path not in allowed:
+            self._send(404, safe_json(dict(ok=False, error="Không có API này")))
+            return
+        try:
+            body, status = handle_user_post(u.path, self)
+        except Exception as e:                  # lỗi không lười trước -> 500, không làm sập server
+            body, status = safe_json(dict(ok=False, error=repr(e))), 500
+        self._send(status, body)
+
+    def _send(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -1325,21 +1205,114 @@ class LiveRunner:
         msg = fmt_event(s, e)
         if tf == CFG.main_tf or CFG.alert_other_tfs:
             self.notify(msg)
+        # Ghi tín hiệu vào DB + đẩy vào hàng đợi giao thông báo.
+        # Việc gửi thật do worker xử lý -> bot loop không bị chặn bởi mạng.
+        self._publish(s, e, tf, now)
         with STATE["lock"]:
-            STATE["events"].append(dict(time=now.strftime("%d/%m %H:%M:%S"), tf=tf, mode=s.mode,
-                                        type=e["type"], text=msg))
+            evt = dict(time=now.strftime("%d/%m %H:%M:%S"), tf=tf, mode=s.mode,
+                       type=e["type"], text=msg)
+            # Thêm metadata cho tiền cảnh báo để web hiển thị panel
+            # "Tín hiệu sắp tới" mà không cần parse lại text.
+            if e["type"] == "PRE_SIGNAL":
+                evt.update(distance=e.get("distance"), band=e.get("band"),
+                           side=e.get("side"), price=e.get("price"),
+                           n_agree=e.get("n_agree"), atr_len=e.get("atr_len"))
+            if e["type"] == "ENTRY_SIGNAL":
+                # 3 mức TP gợi ý -> frontend render dạng chip, không cần parse text
+                evt.update(side=e.get("side"), price=e.get("price"),
+                           sl_st=e.get("sl_st"), tp_options=e.get("tp_options") or [])
+            STATE["events"].append(evt)
         try:
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(f"{now:%Y-%m-%d %H:%M:%S} | {msg.replace(chr(10), ' / ')}\n")
         except OSError:
             pass
 
+    # Mức sự kiện -> mức cảnh báo trong hệ thống
+    _LEVEL_MAP = {"PRE_SIGNAL": "pre", "ENTRY_SIGNAL": "entry",
+                  "FILLED": "fill", "EXIT_SIGNAL": "exit", "CLOSED": "exit"}
+
+    def _publish(self, s, e, tf, now):
+        """Ghi tín hiệu vào DB và đẩy vào queue thông báo (best-effort)."""
+        level = self._LEVEL_MAP.get(e.get("type"))
+        if level is None:
+            return
+        try:
+            import user_store as us
+            signal_id = us.record_signal(
+                tf=int(tf), mode=s.mode, side=int(e.get("side") or 0),
+                level=level, price=float(e.get("price") or 0),
+                sl_st=e.get("sl_st"), tp=e.get("tp"), distance=e.get("distance"),
+                bar_time=e.get("time"), tp_options=e.get("tp_options") or [])
+        except Exception as ex:
+            print(f"[signal] ghi DB lỗi: {ex}")
+            return
+
+        task = dict(
+            signal_id=signal_id, level=level, tf=int(tf), mode=s.mode,
+            side=int(e.get("side") or 0), price=e.get("price"),
+            sl_st=e.get("sl_st"), tp=e.get("tp"), distance=e.get("distance"),
+            band=e.get("band"), bar_time=e.get("time"),
+            tp_options=e.get("tp_options") or [],
+            created_at=now.isoformat() if hasattr(now, "isoformat") else str(now),
+        )
+        try:
+            from notifiers.worker import NotifyWorker
+            NotifyWorker.enqueue_signal(task)
+        except Exception as ex:
+            print(f"[signal] đẩy queue lỗi: {ex}")
+
+    def _refresh_pre(self, tf, bars):
+        """Cập nhật danh sách tiền cảnh báo đang 'nóng' cho 1 khung giờ."""
+        thr = getattr(CFG, "pre_alert_distance", 0)
+        if not thr or float(thr) <= 0 or len(bars) < 2:
+            return
+        import pre_alert as pa
+        i = len(bars) - 1
+        for mode in CFG.live_modes:
+            s = self.strategies.get((tf, mode))
+            if s is None or s.pos is not None:
+                continue
+            info = pa.nearest_band(bars, i, mode)
+            if not info or info["flipped_now"]:
+                continue
+            if info["distance"] > float(thr):
+                continue
+            key = f"{tf}|{mode}|{info['side']}"
+            with STATE["lock"]:
+                STATE["pre"][key] = dict(
+                    tf=str(tf), mode=mode, side=info["side"],
+                    distance=info["distance"], band=info["band"],
+                    price=float(bars["close"].iat[i]), n_agree=info["n_agree"],
+                    atr_len=info["atr_len"], time=bars.index[i].strftime("%d/%m %H:%M"),
+                    updated=vn_now().strftime("%H:%M:%S"))
+
+    def _prune_pre(self):
+        """Xoá các mục PRE đã quá cũ (quá 10 phút không cập nhật)."""
+        now = vn_now()
+        with STATE["lock"]:
+            for k in list(STATE["pre"].keys()):
+                m = STATE["pre"][k]
+                try:
+                    t = datetime.strptime(m["updated"], "%H:%M:%S").time()
+                except Exception:
+                    continue
+                ref = now.replace(hour=t.hour, minute=t.minute, second=t.second)
+                if (now - ref).total_seconds() > 600:
+                    STATE["pre"].pop(k, None)
+
     def step(self, now):
         df1 = None
         errors = []
         for attempt in range(3):
             try:
-                df1 = self.provider.fetch_1m()
+                # Ưu tiên data_feed (cache dùng chung): trong mô hình đa người dùng
+                # chỉ có MỘT lần gọi FireAnt cho tất cả user.
+                try:
+                    import data_feed
+                    df1 = data_feed.fetch_1m()
+                except Exception:
+                    df1 = self.provider.fetch_1m()
                 if df1 is None or df1.empty:
                     raise ValueError("Nguồn dữ liệu trả về rỗng")
                 break
@@ -1348,8 +1321,14 @@ class LiveRunner:
                 _time.sleep(2 + attempt * 3)
         if df1 is None:
             raise RuntimeError("Không lấy được dữ liệu sau 3 lần thử: " + " | ".join(errors))
+        # Lưu bản nến để dùng lại cho backtest / warm-up.
+        # data_feed cũng giữ một bản cache riêng (data/vn30f1m_1m_cache.csv).
+        # PHẢI reset_index() với index=time: nếu to_csv(index=False) thì cột thời gian
+        # sẽ bị mất hoàn toàn, file lưu ra chỉ còn giá.
         try:
-            df1.to_csv(ROOT / "data" / "vn30f1m_fireant_live.csv", index=False)
+            out = df1.copy()
+            out.index.name = "time"
+            out.reset_index().to_csv(ROOT / "data" / "vn30f1m_fireant_live.csv", index=False)
         except OSError:
             pass
         df1 = df1[df1.index + timedelta(minutes=1) <= now + timedelta(seconds=3)]   # bỏ nến 1m chưa đóng
@@ -1384,6 +1363,12 @@ class LiveRunner:
                     self.last_proc[tf] = bars.index[i]    # cập nhật ngay từng nến -> không bao giờ báo trùng
             with STATE["lock"]:
                 STATE["tf"][str(tf)] = snapshot_tf(tf, bars, self.strategies)
+                # Cập nhật tiền cảnh báo "đang nóng" (dùng để hiển thị panel
+                # "Tín hiệu sắp tới"). Tính lại ở mỗi vòng quét để phản ánh
+                # khoảng cách hiện tại, không phụ thuộc AlertGate đã gửi hay chưa.
+                self._refresh_pre(tf, bars)
+        # Dọn các mục PRE quá cũ (không còn trong ngưỡng) ở các tf khác
+        self._prune_pre()
         # kiểm tra dữ liệu có bị trễ không (chỉ tính phút giao dịch)
         lag = trading_minutes(last_end, now) if in_session(now) and now.weekday() < 5 else 0.0
         if lag > CFG.max_lag_minutes and not self.lag_alerted:
@@ -1433,7 +1418,8 @@ def main():
     ap = argparse.ArgumentParser(description="Bot Supertrend VN30F1M")
     ap.add_argument("cmd", choices=["backtest", "live", "ui"])
     ap.add_argument("--csv", help="File CSV nến 1 phút")
-    ap.add_argument("--source", default="quantvn", choices=["quantvn", "fireant", "custom"])
+    ap.add_argument("--source", default=(os.getenv("BOT_SOURCE") or "quantvn").strip().lower(),
+                    choices=["quantvn", "fireant", "custom"])
     ap.add_argument("--tp", default="rr", choices=["rr", "swing", "prev_st"], help="Kiểu TP khi chạy live")
     ap.add_argument("--main-tf", type=int, default=None, help="Khung giao dịch chính (mặc định 5)")
     ap.add_argument("--alert-all", action="store_true", help="Gửi Telegram cả các khung tham chiếu")

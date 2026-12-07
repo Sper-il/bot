@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bảng Supertrend VN30F1M</title>
+<link rel="icon" href="/favicon.svg?v=20261205a" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css?v=20261207a">
+<script src="/chartlib.js?v=20261130c"></script>
+</head>
+<body>
+<div class="wrap">
+  <!-- ================= HEADER ================= -->
+  <header class="top">
+    <div class="brand">
+      <a class="brand-mark" href="/landing.html" title="Về trang giới thiệu" aria-label="Về trang giới thiệu">
+        <img src="/logo.svg?v=20261205a" alt="" width="40" height="40" aria-hidden="true">
+      </a>
+      <div class="brand-txt">
+        <div class="sym">
+          <span id="sym">VN30F1M</span>
+          <span class="badge badge-outline" id="tfMainBadge">Khung chính</span>
+        </div>
+        <div class="sym-sub" id="symSub"></div>
+      </div>
+    </div>
+
+    <div class="price-box">
+      <span class="price mono shiny" id="price">–</span>
+      <span class="chg" id="chg"></span>
+    </div>
+
+    <div class="top-right">
+      <span class="status-pill" id="statusPill" role="status" aria-live="polite">
+        <span class="dot starting"></span><b>Đang khởi động</b>
+      </span>
+      <button class="btn btn-ghost btn-sm" id="jumpBt" title="Đi tới phần Backtest" aria-label="Đi tới phần Backtest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        <span>Backtest</span>
+      </button>
+      <span class="top-sep" aria-hidden="true"></span>
+      <a class="btn btn-icon btn-sm btn-ghost" href="/landing.html" title="Trang giới thiệu" aria-label="Trang giới thiệu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 16 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+      </a>
+      <a class="btn btn-icon btn-sm btn-ghost" href="/history.html" title="Lịch sử tín hiệu" aria-label="Lịch sử tín hiệu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+      </a>
+      <a class="btn btn-icon btn-sm btn-ghost" href="/settings.html" title="Cài đặt tài khoản" aria-label="Mở cài đặt tài khoản">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1"/></svg>
+      </a>
+      <button class="btn btn-icon btn-sm btn-ghost" id="setBtn" title="Cài đặt tài khoản và tuỳ chọn" aria-label="Mở cài đặt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1"/></svg>
+      </button>
+      <button class="btn btn-outline btn-sm" id="themeBtn" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span id="themeLabel">Tối</span>
+      </button>
+      <button class="btn btn-sm" id="notifBtn" aria-pressed="false" aria-label="Bật thông báo khi có tín hiệu mới" title="Bật thông báo khi có tín hiệu mới">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span id="notifLabel">Bật thông báo</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MagicUI marquee: dải giá chạy ngang -->
+  <div class="card marquee-strip" aria-hidden="true">
+    <div class="marquee"><div id="mPrice"></div><div id="mPrice2"></div></div>
+  </div>
+
+  <!-- Khu vực cảnh báo: aria-live để đọc bằng màn hình -->
+  <div id="notice" class="stack" style="margin-bottom:16px" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- ================= TÍN HIỆU SẮP TỚI (PRE-ALERT) ================= -->
+  <section class="card" id="preCard" hidden aria-label="Tín hiệu sắp tới">
+    <div class="card-h">
+      <span class="card-t">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        Tín hiệu sắp tới
+      </span>
+      <span class="card-s" id="preSub">giá đang áp sát đường Supertrend</span>
+    </div>
+    <div class="pre-grid" id="preGrid"></div>
+  </section>
+
+  <!-- ================= THẺ KHUNG GIờ ================= -->
+  <section class="tfs" id="tfs" aria-label="Trạng thái theo khung giờ"></section>
+
+  <!-- ================= CHART + LOG ================= -->
+  <section class="main">
+    <div class="card">
+      <div class="card-h">
+        <span class="card-t">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 14 3-4 4 3 5-7"/></svg>
+          <span id="chartTitle">Biểu đồ</span>
+        </span>
+        <span class="card-s" id="chartSub"></span>
+      </div>
+      <div id="chart" role="img" aria-label="Biểu đồ nến và các đường Supertrend"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <span class="card-t">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+          Nhật ký tín hiệu
+        </span>
+        <span class="card-s" id="evCount"></span>
+      </div>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ================= BACKTEST ================= -->
+  <section class="card" style="margin-top:16px" id="btcard">
+    <div class="card-h">
+      <span class="card-t">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        Backtest
+      </span>
+      <span class="card-s" id="btInfo">chạy trên dữ liệu 1 phút của nguồn đang dùng</span>
+    </div>
+    <div class="bt-form">
+      <fieldset><legend>Khung</legend>
+        <label class="chk"><input class="btTf" type="checkbox" value="3">3m <span class="tip" data-tip="Khung 3 phút" tabindex="0" role="img" aria-label="Khung 3 phút">?</span></label>
+        <label class="chk"><input class="btTf" type="checkbox" value="5" checked>5m <span class="tip" data-tip="Khung 5 phút" tabindex="0" role="img" aria-label="Khung 5 phút">?</span></label>
+        <label class="chk"><input class="btTf" type="checkbox" value="15">15m <span class="tip" data-tip="Khung 15 phút" tabindex="0" role="img" aria-label="Khung 15 phút">?</span></label>
+        <label class="chk"><input class="btTf" type="checkbox" value="60">1h <span class="tip" data-tip="Khung 1 giờ" tabindex="0" role="img" aria-label="Khung 1 giờ">?</span></label>
+      </fieldset>
+      <label class="tip" data-tip="Stop Loss tối đa tính bằng điểm; lệnh có SL xa hơn sẽ bị bỏ qua" tabindex="0">SL tối đa (điểm)<input id="btSl" type="number" step="0.5" min="0.5" value="5"></label>
+      <label class="tip" data-tip="Take Profit = SL × hệ số R:R. Ví dụ RR 1.5 nghĩa là lãi mục tiêu gấp 1.5 lần rủi ro" tabindex="0">RR cho TP<input id="btRr" type="number" step="0.1" min="0.2" value="1.5"></label>
+      <label class="tip" data-tip="Trượt giá giả định mỗi chiều vào/ra lệnh, tính bằng điểm" tabindex="0">Trượt giá/chiều<input id="btSlip" type="number" step="0.1" min="0" value="0.1"></label>
+      <label class="tip" data-tip="0 = dùng toàn bộ lịch sử; nhập số ngày gần nhất để giới hạn dữ liệu backtest" tabindex="0">Số ngày gần nhất (0 = tất cả)<input id="btDays" type="number" step="1" min="0" value="0"></label>
+      <button class="btn" id="btGo">
+        <svg id="btGoIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span id="btGoLabel">Chạy backtest</span>
+      </button>
+    </div>
+    <div class="progress" id="btBar" hidden><i style="width:0"></i></div>
+    <div id="btMsg" aria-live="polite"></div>
+    <div class="scroll" id="btTableWrap" hidden><table>
+      <thead><tr><th>Khung</th><th class="tip" data-tip="A = vào lệnh khi cả 4 đường Supertrend cùng đổi hướng. B = vào lệnh khi đường gần giá nhất bị phá" tabindex="0">Điều kiện vào</th><th>Kiểu TP</th><th class="r" data-tip="Số lệnh đã vào được" tabindex="0">Số lệnh</th><th class="r" data-tip="Số tín hiệu bị bỏ qua vì SL quá xa so với giá hiện tại" tabindex="0">Bỏ qua</th><th class="r" data-tip="Tỷ lệ lệnh thắng (%)" tabindex="0">Thắng</th><th class="r" data-tip="Tổng điểm lũy kế, đã trừ trượt giá" tabindex="0">Tổng điểm</th><th class="r" data-tip="Điểm trung bình mỗi lệnh" tabindex="0">TB/lệnh</th><th class="r" data-tip="Profit Factor = tổng lãi / tổng lỗ; càng cao càng tốt. ∞ = không có lệnh lỗ" tabindex="0">PF</th><th class="r" data-tip="Sụt vốn tối đa: mức giảm lớn nhất từ đỉnh của đường vốn" tabindex="0">Sụt vốn tối đa</th></tr></thead>
+      <tbody id="btRows"></tbody>
+    </table></div>
+    <div class="eq eq-wrap" id="btEq" hidden></div>
+    <div class="scroll" id="btTrWrap" hidden><table>
+      <thead><tr><th>Vào</th><th>Ra</th><th>Hướng</th><th class="r">Giá vào</th><th class="r">Giá ra</th><th>Lý do</th><th class="r">Điểm</th></tr></thead>
+      <tbody id="btTrades"></tbody>
+    </table></div>
+  </section>
+
+  <!-- ================= LỆNH ĐÃ ĐÓNG ================= -->
+  <section class="card" style="margin-top:16px">
+    <div class="card-h">
+      <span class="card-t">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 18l6-6-6-6"/></svg>
+        Lệnh đã đóng
+      </span>
+      <span class="card-s">tính theo điểm, đã trừ trượt giá</span>
+    </div>
+    <div class="stats" id="sum"></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Đóng lúc</th><th>Khung</th><th class="tip" data-tip="A = vào lệnh khi cả 4 đường cùng đổi hướng. B = vào lệnh khi đường gần giá nhất bị phá" tabindex="0">Điều kiện vào</th><th>Hướng</th><th class="r">Giá vào</th><th class="r">Giá ra</th><th>Lý do</th><th class="r">Điểm</th></tr></thead>
+      <tbody id="trades"></tbody>
+    </table></div>
+  </section>
+
+  <!-- ================= NHẬT KÝ LỆNH CỦA TÔI ================= -->
+  <section class="card" style="margin-top:16px" id="journalCard">
+    <div class="card-h">
+      <span class="card-t">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        Nhật ký lệnh của tôi
+      </span>
+      <!-- Nút hành động đặt ở góc phải header, tách bạch với tiêu đề -->
+      <div class="card-h-actions">
+        <span class="card-s" id="jrCount"></span>
+        <button class="btn btn-sm btn-accent" id="jrAdd">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          Ghi lệnh
+        </button>
+      </div>
+    </div>
+    <form class="jr-form" id="jrForm" hidden>
+      <div class="jr-grid">
+        <label>Mở lúc<input id="jrOpen" type="text" placeholder="01/12 10:00" required></label>
+        <label>Hướng<select id="jrSide"><option value="LONG">Long</option><option value="SHORT">Short</option></select></label>
+        <label>Giá vào<input id="jrEntry" type="number" step="0.1" placeholder="1300.5"></label>
+        <label>Giá ra<input id="jrExit" type="number" step="0.1" placeholder="1310"></label>
+        <label>Điểm<input id="jrPoints" type="number" step="0.1" placeholder="9.5"></label>
+        <label class="jr-note">Ghi chú<input id="jrNote" type="text" placeholder="lý do vào lệnh..."></label>
+      </div>
+      <div class="btn-row">
+        <button type="submit" class="btn btn-sm">Lưu lệnh</button>
+        <button type="button" class="btn btn-outline btn-sm" id="jrCancel">Huỷ</button>
+        <span id="jrMsg" class="card-s"></span>
+      </div>
+    </form>
+    <div class="scroll" id="jrWrap" hidden><table>
+      <thead><tr><th>Mở lúc</th><th>Hướng</th><th class="r">Giá vào</th><th class="r">Giá ra</th><th class="r">Điểm</th><th>Ghi chú</th><th></th></tr></thead>
+      <tbody id="jrRows"></tbody>
+    </table></div>
+    <div class="empty" id="jrEmpty">
+      <div class="empty-t">Chưa ghi lệnh nào</div>
+      <div class="empty-s">Dùng để lưu lại những lệnh bạn tự vào, để so sánh với tín hiệu của bot.</div>
+    </div>
+  </section>
+</div>
+
+<!-- ================= MÀN HÌNH CHÀO MỪ (ONBOARDING) ================= -->
+<div class="ob-scrim" id="obScrim" hidden>
+  <div class="ob-panel" role="dialog" aria-modal="true" aria-labelledby="obTitle" id="obPanel">
+    <div class="ob-glow" aria-hidden="true"></div>
+
+    <div class="ob-head">
+      <div class="ob-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+      </div>
+      <div>
+        <h2 class="ob-title" id="obTitle">Chào mừng tới bảng Supertrend</h2>
+        <p class="ob-sub" id="obSub">Cài đặt nhanh 3 bước để bắt đầu theo dõi VN30F1M.</p>
+      </div>
+    </div>
+
+    <!-- MagicUI: bento-grid — 3 ô cho 3 bước -->
+    <div class="ob-steps" id="obSteps">
+      <button type="button" class="ob-step is-on" data-step="0">
+        <span class="ob-step-n">1</span><span class="ob-step-t">Tài khoản</span>
+        <span class="ob-step-s">Tên hiển thị</span>
+      </button>
+      <button type="button" class="ob-step" data-step="1">
+        <span class="ob-step-n">2</span><span class="ob-step-t">Cài đặt</span>
+        <span class="ob-step-s">Khung giờ, TP</span>
+      </button>
+      <button type="button" class="ob-step" data-step="2">
+        <span class="ob-step-n">3</span><span class="ob-step-t">Xem lại</span>
+        <span class="ob-step-s">Kiểm tra &amp; vào bảng</span>
+      </button>
+    </div>
+
+    <div class="ob-body">
+      <!-- Bước 1: tài khoản -->
+      <section class="ob-pane is-on" data-pane="0">
+        <label class="ob-field">
+          <span>Tên của bạn <b class="req">*</b></span>
+          <input id="obName" type="text" placeholder="Ví dụ: Nguyễn Văn A" autocomplete="name">
+        </label>
+        <label class="ob-field">
+          <span>Email <span class="ob-hint">(tuỳ chọn)</span></span>
+          <input id="obEmail" type="email" placeholder="ban@example.com" autocomplete="email">
+        </label>
+        <p class="ob-note">Thông tin này lưu cục bộ trên máy bạn, trong file <code>data/user.db</code>. Không gửi đi đâu cả.</p>
+      </section>
+
+      <!-- Bước 2: cài đặt -->
+      <section class="ob-pane" data-pane="1">
+        <div class="ob-field">
+          <span>Khung giờ mặc định</span>
+          <div class="ob-chips" id="obTfs"></div>
+        </div>
+        <div class="ob-note" style="margin:-6px 0 12px;">
+          Bot tự tính sẵn <b>3 mức chốt lời</b> (theo RR · đỉnh/đáy gần nhất · chu kỳ ST trước)
+          rồi gửi kèm trong cảnh báo — bạn tự chọn mức nào khi vào lệnh, không cần cài đặt trước.
+        </div>
+        <label class="ob-field">
+          <span>Giao diện</span>
+          <div class="ob-chips" id="obThemes"></div>
+        </label>
+        <label class="ob-toggle">
+          <input type="checkbox" id="obNotif">
+          <span>Bật thông báo khi có tín hiệu mới</span>
+        </label>
+      </section>
+
+      <!-- Bước 3: xem lại -->
+      <section class="ob-pane" data-pane="2">
+        <div class="ob-summary" id="obSummary"></div>
+        <p class="ob-note">Bạn có thể mở lại màn hình này bất cứ lúc nào bằng nút <b>Cài đặt</b> trên thanh trên cùng.</p>
+      </section>
+    </div>
+
+    <div class="ob-foot">
+      <span class="ob-err" id="obErr" role="alert"></span>
+      <div class="btn-row" style="margin-left:auto">
+        <button type="button" class="btn btn-outline" id="obSkip" hidden>Bỏ qua</button>
+        <button type="button" class="btn" id="obPrev" hidden>Quay lại</button>
+        <button type="button" class="btn" id="obNext">Tiếp tục</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js?v=20261207a"></script>
+</body>
+</html>

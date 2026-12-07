@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cài đặt — Bảng Supertrend VN30F1M</title>
+<link rel="icon" href="/favicon.svg?v=20261205a" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261207a">
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Cài đặt</h1>
+      <p class="sub">Kênh thông báo, ngưỡng cảnh báo và tuỳ chọn hiển thị của riêng bạn.</p>
+    </div>
+    <div class="page-nav">
+      <a class="btn btn-ghost btn-sm" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>
+        <span>Bảng tín hiệu</span>
+      </a>
+      <a class="btn btn-ghost btn-sm" href="/history.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+        <span>Lịch sử</span>
+      </a>
+      <button class="btn btn-outline btn-sm" id="themeBtn" aria-label="Đổi giao diện sáng/tối">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span id="themeLabel">Tối</span>
+      </button>
+      <button class="btn btn-sm" id="logoutBtn" title="Đăng xuất" aria-label="Đăng xuất">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+        <span>Đăng xuất</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="msgBox" hidden></div>
+
+  <!-- ============ TÀI KHOẢN ============ -->
+  <section class="sec">
+    <h2 class="sec-title">Tài khoản</h2>
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Đang đăng nhập</div>
+          <div class="card-s" id="meSub">Đang tải…</div>
+        </div>
+        <div class="card-h-actions">
+          <span class="badge badge-outline" id="meBadge">—</span>
+        </div>
+      </div>
+      <div style="padding:0 16px 16px">
+        <div class="ch-item">
+          <span class="ch-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
+          <div class="ch-meta">
+            <div class="t" id="meName">—</div>
+            <div class="d" id="meEmail">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ KÊNH THÔNG BÁO ============ -->
+  <section class="sec">
+    <h2 class="sec-title">Kênh thông báo</h2>
+
+    <!-- Telegram -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Telegram</div>
+          <div class="card-s">Dùng một bot chung của hệ thống — bạn chỉ cần bấm kết nối một lần.</div>
+        </div>
+        <div class="card-h-actions">
+          <span class="badge badge-mute" id="tgBadge">Chưa kết nối</span>
+          <a class="btn btn-sm" id="tgBtn" href="#" rel="nofollow">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7Z"/></svg>
+            <span>Kết nối Telegram</span>
+          </a>
+        </div>
+      </div>
+      <div style="padding:0 16px 16px" id="tgBox"></div>
+    </div>
+
+    <!-- Email -->
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Email</div>
+          <div class="card-s">Gửi cảnh báo qua SMTP. Mỗi tài khoản một địa chỉ.</div>
+        </div>
+        <div class="card-h-actions">
+          <span class="badge badge-mute" id="emBadge">Chưa kết nối</span>
+        </div>
+      </div>
+      <div style="padding:0 16px 16px">
+        <div class="set-grid">
+          <div class="fld">
+            <label for="emInput">Địa chỉ email</label>
+            <p class="hint">Nhận cảnh báo cùng nội dung như Telegram.</p>
+            <div class="row">
+              <input type="email" id="emInput" placeholder="ban@example.com" autocomplete="email">
+              <button class="btn btn-outline" id="emSave">Thêm</button>
+            </div>
+          </div>
+        </div>
+        <div id="emBox" style="margin-top:12px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CẢNH BÁO ============ -->
+  <section class="sec">
+    <h2 class="sec-title">Cảnh báo</h2>
+    <div class="set-grid">
+      <div class="fld">
+        <label for="distInput">Ngưỡng tiền cảnh báo (điểm)</label>
+        <p class="hint">Khi giá còn cách đường Supertrend đang giữ giá tối đa bao nhiêu điểm thì gửi cảnh báo PRE. Mặc định 2.0 điểm.</p>
+        <input type="number" id="distInput" step="0.1" min="0.5" max="20" value="2.0">
+      </div>
+
+      <div class="fld">
+        <label for="tfInput">Khung tham chiếu</label>
+        <p class="hint">Khung chính dùng để tính tín hiệu và cảnh báo.</p>
+        <select id="tfInput">
+          <option value="1m">1 phút</option>
+          <option value="5m">5 phút</option>
+          <option value="15m">15 phút</option>
+          <option value="30m">30 phút</option>
+          <option value="1h">1 giờ</option>
+        </select>
+      </div>
+
+      <div class="fld">
+        <label>Chốt lời (TP)</label>
+        <p class="hint">
+          Bot tự tính sẵn <b>3 mức TP</b> và gửi kèm trong mỗi cảnh báo —
+          bạn tự chọn mức nào khi vào lệnh, không cần cài đặt trước:
+        </p>
+        <ul class="hint-list">
+          <li><b>Theo RR</b> — TP = Giá vào ± (khoảng cách vào lệnh → SL) × R:R (mặc định 1.5)</li>
+          <li><b>Đỉnh/đáy gần nhất</b> — vùng đảo chiều gần nhất của nến</li>
+          <li><b>Chu kỳ ST trước</b> — đỉnh/đáy của chu kỳ Supertrend liền trước</li>
+        </ul>
+      </div>
+
+      <div class="fld">
+        <label>Các loại cảnh báo</label>
+        <p class="hint">Chọn loại tín hiệu bạn muốn nhận.</p>
+        <div style="display:grid;gap:12px;margin-top:2px">
+          <label class="sw"><input type="checkbox" id="cbPre" checked><span class="track"></span><span class="lbl">PRE — Sắp có điểm vào lệnh</span></label>
+          <label class="sw"><input type="checkbox" id="cbEntry" checked><span class="track"></span><span class="lbl">ENTRY — Tín hiệu vào lệnh</span></label>
+          <label class="sw"><input type="checkbox" id="cbFill" checked><span class="track"></span><span class="lbl">FILL — Đã khớp lệnh</span></label>
+          <label class="sw"><input type="checkbox" id="cbOtherTf"><span class="track"></span><span class="lbl">Cảnh báo thêm các khung khác</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:14px">
+      <button class="btn" id="saveBtn">Lưu cài đặt</button>
+      <span id="saveMsg" style="font-size:12.5px"></span>
+    </div>
+  </section>
+
+  <!-- ============ GIAO DIỆN ============ -->
+  <section class="sec">
+    <h2 class="sec-title">Giao diện</h2>
+    <div class="set-grid">
+      <div class="fld">
+        <label for="themeSel">Chủ đề</label>
+        <p class="hint">Sáng hoặc tối. Lựa chọn được ghi nhớ trên máy của bạn.</p>
+        <select id="themeSel">
+          <option value="light">Sáng</option>
+          <option value="dark">Tối</option>
+        </select>
+      </div>
+      <div class="fld">
+        <label for="chartTf">Khung hiển thị biểu đồ</label>
+        <p class="hint">Khung nến mặc định khi mở bảng tín hiệu.</p>
+        <select id="chartTf">
+          <option value="1m">1 phút</option>
+          <option value="5m">5 phút</option>
+          <option value="15m">15 phút</option>
+          <option value="30m">30 phút</option>
+          <option value="1h">1 giờ</option>
+        </select>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="/app.js?v=20261207a"></script>
+<script>
+/* ---------------- Trang cài đặt ---------------- */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var msgBox = $("msgBox");
+
+  function showMsg(text, kind) {
+    msgBox.hidden = false;
+    msgBox.className = "msg msg-" + (kind || "info");
+    msgBox.textContent = text;
+  }
+
+  /* --- Theme --- */
+  var themeBtn = $("themeBtn"), themeLabel = $("themeLabel");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("vn30.theme", t); } catch (e) {}
+    if (themeLabel) themeLabel.textContent = (t === "dark") ? "Tối" : "Sáng";
+  }
+  var saved = "light";
+  try { saved = localStorage.getItem("vn30.theme") || "light"; } catch (e) {}
+  applyTheme(saved);
+  if (themeBtn) themeBtn.addEventListener("click", function () {
+    var cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+
+  /* --- Đăng xuất --- */
+  $("logoutBtn").addEventListener("click", function () { location.href = "/auth/logout"; });
+
+  /* --- Tải thông tin user + prefs --- */
+  fetch("/api/me", { credentials: "same-origin" })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || !d.ok) {
+        if (d && d.code === "unauthorized") { location.href = "/login.html"; return; }
+        showMsg("Không tải được cài đặt: " + ((d && d.error) || "lỗi"), "err");
+        return;
+      }
+      var u = d.user || {}, p = d.prefs || {};
+      $("meName").textContent = u.name || "—";
+      $("meEmail").textContent = u.email || "—";
+      $("meSub").textContent = u.email ? "Đăng nhập bằng Google · " + u.email : "Đăng nhập bằng Google";
+      $("meBadge").textContent = u.email_verified ? "Email đã xác minh" : "Chưa xác minh email";
+      $("meBadge").className = "badge " + (u.email_verified ? "badge-up" : "badge-warn");
+
+      /* prefs -> form */
+      if (p.pre_alert_distance != null) $("distInput").value = p.pre_alert_distance;
+      if (p.main_tf) $("tfInput").value = p.main_tf;
+      if (p.chart_tf) $("chartTf").value = p.chart_tf;
+      if (p.alert_pre != null) $("cbPre").checked = !!p.alert_pre;
+      if (p.alert_entry != null) $("cbEntry").checked = !!p.alert_entry;
+      if (p.alert_fill != null) $("cbFill").checked = !!p.alert_fill;
+      if (p.alert_other_tfs != null) $("cbOtherTf").checked = !!p.alert_other_tfs;
+      $("themeSel").value = saved;
+
+      renderChannels(d.channels || []);
+      if (p.telegram_chat_id) markTelegram(p.telegram_chat_id);
+    })
+    .catch(function (e) { showMsg("Không tải được cài đặt: " + e, "err"); });
+
+  /* --- Kênh thông báo --- */
+  function renderChannels(list) {
+    $("tgBox").innerHTML = "";
+    $("emBox").innerHTML = "";
+    list.forEach(function (ch) {
+      var row = document.createElement("div");
+      row.className = "ch-item";
+      var isTg = ch.type === "telegram";
+      row.innerHTML =
+        '<span class="ch-ic">' + (isTg
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7Z"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m2 7 10 6 10-6"/></svg>') +
+        '</span>' +
+        '<div class="ch-meta"><div class="t"></div><div class="d"></div></div>' +
+        '<select class="card-h-actions" aria-label="Mức cảnh báo tối thiểu">' +
+          '<option value="pre">PRE và cao hơn</option>' +
+          '<option value="entry">ENTRY và cao hơn</option>' +
+          '<option value="fill">Chỉ FILL</option>' +
+        '</select>' +
+        '<button class="btn btn-outline btn-sm">Xoá</button>';
+      row.querySelector(".t").textContent = isTg ? "Telegram · " + ch.target : "Email · " + ch.target;
+      row.querySelector(".d").textContent = ch.enabled ? "Đang bật" : "Đang tắt";
+      var sel = row.querySelector("select");
+      sel.value = ch.min_level || "entry";
+      sel.addEventListener("change", function () {
+        fetch("/api/channels", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: ch.id, min_level: sel.value })
+        }).then(function (r) { return r.json(); })
+          .then(function (d) { showMsg(d && d.ok ? "Đã cập nhật mức cảnh báo." : "Không cập nhật được.", d && d.ok ? "ok" : "err"); });
+      });
+      row.querySelector("button").addEventListener("click", function () {
+        fetch("/api/channels", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: ch.id, remove: true })
+        }).then(function (r) { return r.json(); })
+          .then(function (d) {
+            showMsg(d && d.ok ? "Đã xoá kênh." : "Không xoá được.", d && d.ok ? "ok" : "err");
+            if (d && d.ok) fetch("/api/me", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (x) { renderChannels(x.channels || []); });
+          });
+      });
+      (isTg ? $("tgBox") : $("emBox")).appendChild(row);
+      if (isTg) { $("tgBadge").textContent = "Đã kết nối"; $("tgBadge").className = "badge badge-up"; }
+      else { $("emBadge").textContent = "Đã kết nối"; $("emBadge").className = "badge badge-up"; }
+    });
+  }
+
+  function markTelegram(chatId) {
+    $("tgBadge").textContent = "Đã kết nối";
+    $("tgBadge").className = "badge badge-up";
+  }
+
+  /* --- Nút kết nối Telegram (deep-link) --- */
+  $("tgBtn").addEventListener("click", function (e) {
+    e.preventDefault();
+    fetch("/api/telegram/link", { method: "POST", credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) { showMsg((d && d.error) || "Không tạo được liên kết Telegram.", "err"); return; }
+        window.open(d.url, "_blank", "noopener");
+        showMsg("Mở Telegram và bấm Start để kết nối. Trang này sẽ tự cập nhật sau vài giây.", "info");
+        pollTelegram();
+      })
+      .catch(function (e) { showMsg("Lỗi: " + e, "err"); });
+  });
+
+  function pollTelegram(n) {
+    if (n > 30) return;
+    setTimeout(function () {
+      fetch("/api/me", { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.ok && d.prefs && d.prefs.telegram_chat_id) {
+            markTelegram(d.prefs.telegram_chat_id);
+            renderChannels(d.channels || []);
+            showMsg("Đã liên kết Telegram thành công.", "ok");
+            return;
+          }
+          pollTelegram(n + 1);
+        })
+        .catch(function () { pollTelegram(n + 1); });
+    }, 3000);
+  }
+
+  /* --- Thêm email --- */
+  $("emSave").addEventListener("click", function () {
+    var v = ($("emInput").value || "").trim();
+    if (!v || v.indexOf("@") < 0) { showMsg("Địa chỉ email không hợp lệ.", "err"); return; }
+    fetch("/api/channels", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "email", target: v })
+    }).then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) { showMsg((d && d.error) || "Không thêm được.", "err"); return; }
+        $("emInput").value = "";
+        showMsg("Đã thêm kênh email.", "ok");
+        fetch("/api/me", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (x) { renderChannels(x.channels || []); });
+      })
+      .catch(function (e) { showMsg("Lỗi: " + e, "err"); });
+  });
+
+  /* --- Lưu cài đặt --- */
+  $("saveBtn").addEventListener("click", function () {
+    var payload = {
+      prefs: {
+        pre_alert_distance: parseFloat($("distInput").value) || 2.0,
+        main_tf: $("tfInput").value,
+        chart_tf: $("chartTf").value,
+        alert_pre: $("cbPre").checked ? 1 : 0,
+        alert_entry: $("cbEntry").checked ? 1 : 0,
+        alert_fill: $("cbFill").checked ? 1 : 0,
+        alert_other_tfs: $("cbOtherTf").checked ? 1 : 0
+      }
+    };
+    fetch("/api/prefs", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json(); })
+      .then(function (d) {
+        var m = $("saveMsg");
+        if (d && d.ok) { m.textContent = "Đã lưu."; m.style.color = "var(--up)"; }
+        else { m.textContent = (d && d.error) || "Không lưu được."; m.style.color = "var(--down)"; }
+      })
+      .catch(function (e) {
+        var m = $("saveMsg");
+        m.textContent = "Lỗi: " + e; m.style.color = "var(--down)";
+      });
+  });
+
+  $("themeSel").addEventListener("change", function () { applyTheme($("themeSel").value); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VN30F1M Supertrend — Trợ lý theo dõi tín hiệu Supertrend</title>
+<meta name="description" content="Bảng điều khiển theo dõi tín hiệu Supertrend cho hợp đồng tương lai VN30F1M: đa khung giờ, biểu đồ realtime, backtest và nhật ký lệnh.">
+<link rel="icon" href="/favicon.svg?v=20261205a" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20261207a">
+<style>
+/* ============================================================
+   LANDING — hero + feature grid + CTA
+   Dùng lại token của design system (styles.css), không token mới.
+   ============================================================ */
+
+/* ---- Nền trang ---- */
+.land {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(900px 520px at 15% -8%,  color-mix(in oklch, var(--info) 16%, transparent), transparent 62%),
+    radial-gradient(760px 460px at 88% 4%,   color-mix(in oklch, var(--up) 14%, transparent),   transparent 60%),
+    radial-gradient(620px 520px at 55% 100%, color-mix(in oklch, var(--primary) 10%, transparent), transparent 62%),
+    var(--background);
+}
+
+/* Lưới nền mờ */
+.land::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 78%);
+  opacity: .5;
+}
+.land > * { position: relative; z-index: 1; }
+
+/* ---- Header ---- */
+.land-nav {
+  display: flex; align-items: center; gap: 16px;
+  padding: 18px 24px;
+  max-width: 1200px; margin: 0 auto; width: 100%;
+}
+.land-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+.land-logo {
+  width: 44px; height: 44px; flex: none;
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  display: block;
+}
+.land-brand-txt { display: flex; flex-direction: column; line-height: 1.2; }
+.land-brand-name { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.land-brand-sub { font-size: 11.5px; color: var(--muted-foreground); font-weight: 500; }
+.land-nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+/* ---- Hero ---- */
+.hero {
+  max-width: 1200px; margin: 0 auto; width: 100%;
+  padding: 56px 24px 40px;
+  text-align: center;
+}
+.hero-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px; border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  font-size: 12.5px; font-weight: 600; color: var(--muted-foreground);
+  margin-bottom: 26px;
+}
+.hero-eyebrow .dot { background: var(--up); box-shadow: 0 0 0 3px color-mix(in oklch, var(--up) 22%, transparent); }
+.hero h1 {
+  margin: 0 0 18px;
+  font-size: clamp(34px, 6.2vw, 62px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.08;
+}
+.hero h1 em {
+  font-style: normal;
+  background: linear-gradient(105deg, var(--up), var(--info) 55%, var(--primary));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+}
+.hero p {
+  margin: 0 auto 30px;
+  max-width: 62ch;
+  font-size: clamp(15px, 1.6vw, 17.5px);
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+.hero-cta { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.hero-cta .btn { height: 44px; padding: 0 24px; font-size: 14.5px; border-radius: var(--radius-sm); }
+.hero-cta .btn-primary-grad {
+  background: linear-gradient(120deg, var(--up), var(--info));
+  color: oklch(1 0 0);
+  border-color: transparent;
+  box-shadow: var(--shadow-pop);
+}
+.hero-cta .btn-primary-grad:hover { filter: brightness(1.07); }
+
+/* ---- Thẻ thống kê trong hero ---- */
+.hero-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin: 44px auto 0; max-width: 760px;
+}
+.hstat {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-card);
+  padding: 16px 14px; text-align: center;
+}
+.hstat-v {
+  font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+.hstat-t { font-size: 11.5px; color: var(--muted-foreground); margin-top: 4px; font-weight: 500; }
+
+/* ---- Section ---- */
+.land-sec { max-width: 1200px; margin: 0 auto; width: 100%; padding: 64px 24px; }
+.sec-head { text-align: center; margin-bottom: 38px; }
+.sec-tag {
+  display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--info); margin-bottom: 10px;
+}
+.sec-head h2 {
+  margin: 0 0 12px;
+  font-size: clamp(24px, 3.4vw, 36px); font-weight: 800; letter-spacing: -.028em;
+}
+.sec-head p { margin: 0 auto; max-width: 58ch; color: var(--muted-foreground); font-size: 15px; line-height: 1.65; }
+
+/* ---- Feature grid ---- */
+.feat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(272px, 1fr)); gap: 16px; }
+.feat {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-card);
+  padding: 22px 20px;
+  transition: border-color .2s, box-shadow .2s, transform .16s;
+}
+.feat:hover {
+  border-color: color-mix(in oklch, var(--ring) 55%, var(--border));
+  box-shadow: var(--shadow-pop); transform: translateY(-2px);
+}
+.feat-ico {
+  width: 40px; height: 40px; border-radius: var(--radius-sm);
+  display: grid; place-items: center; margin-bottom: 15px;
+  background: var(--muted); color: var(--muted-foreground);
+}
+.feat-ico svg { width: 19px; height: 19px; }
+.feat-ico.is-up   { background: var(--up-soft);   color: var(--up); }
+.feat-ico.is-down { background: var(--down-soft); color: var(--down); }
+.feat-ico.is-warn { background: var(--warn-soft); color: var(--warn); }
+.feat-ico.is-info { background: var(--info-soft); color: var(--info); }
+.feat h3 { margin: 0 0 7px; font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; }
+.feat p { margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--muted-foreground); }
+.feat-list { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.feat-list li { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; color: var(--muted-foreground); }
+.feat-list svg { width: 13px; height: 13px; flex: none; margin-top: 3px; color: var(--up); }
+
+/* ---- Bước sử dụng ---- */
+.steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.step {
+  position: relative;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-card);
+  padding: 22px 20px 20px;
+}
+.step-n {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 13px; font-weight: 800;
+  background: color-mix(in oklch, var(--info) 14%, transparent);
+  color: var(--info);
+  margin-bottom: 13px;
+}
+.step h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 700; }
+.step p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+
+/* ---- Chiến lược ---- */
+.strat-row {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;
+}
+.strat {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-card);
+  padding: 22px 20px;
+}
+.strat-top { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+.strat-top svg { width: 17px; height: 17px; color: var(--muted-foreground); }
+.strat-top h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.strat-desc { margin: 0 0 14px; font-size: 13.5px; line-height: 1.62; color: var(--muted-foreground); }
+.strat-cond { display: flex; flex-direction: column; gap: 8px; }
+.cond {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: 12.5px; font-weight: 600;
+}
+.cond .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.cond.is-up   .dot { background: var(--up); }
+.cond.is-down .dot { background: var(--down); }
+.cond small { margin-left: auto; font-weight: 500; color: var(--muted-foreground); font-size: 11.5px; }
+
+/* ---- Marquee tín hiệu ---- */
+.sig-strip {
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  background: var(--card); padding: 14px 0; overflow: hidden;
+}
+.sig-strip .marquee > div { gap: 34px; }
+.sig-item {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12.5px; font-weight: 600; color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.sig-item .mono { font-size: 13px; font-weight: 700; color: var(--foreground); }
+.sig-item.is-up   .mono { color: var(--up); }
+.sig-item.is-down .mono { color: var(--down); }
+
+/* ---- CTA cuối ---- */
+.cta-box {
+  max-width: 1200px; margin: 0 auto 72px; width: 100%;
+  padding: 0 24px;
+}
+.cta-inner {
+  border-radius: calc(var(--radius) + 6px);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(620px 320px at 20% 0%,  color-mix(in oklch, var(--info) 18%, transparent), transparent 65%),
+    radial-gradient(520px 300px at 85% 100%, color-mix(in oklch, var(--up) 16%, transparent),   transparent 62%),
+    var(--card);
+  box-shadow: var(--shadow-pop);
+  padding: 52px 32px;
+  text-align: center;
+}
+.cta-inner h2 { margin: 0 0 14px; font-size: clamp(24px, 3.2vw, 34px); font-weight: 800; letter-spacing: -.028em; }
+.cta-inner p { margin: 0 auto 28px; max-width: 52ch; color: var(--muted-foreground); font-size: 15px; line-height: 1.65; }
+.cta-inner .hero-cta .btn { height: 46px; padding: 0 28px; font-size: 15px; }
+
+/* ---- Footer ---- */
+.land-foot {
+  border-top: 1px solid var(--border);
+  padding: 24px;
+  max-width: 1200px; margin: 0 auto; width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap;
+  font-size: 12.5px; color: var(--muted-foreground);
+}
+.land-foot a { color: var(--muted-foreground); text-decoration: none; }
+.land-foot a:hover { color: var(--foreground); }
+.foot-links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+/* ---- Responsive ---- */
+@media (max-width: 720px) {
+  .land-nav { padding: 14px 14px; }
+  .land-logo { width: 38px; height: 38px; border-radius: 10px; }
+  .land-brand-sub { display: none; }
+  .hero { padding: 34px 16px 28px; }
+  .hero-stats { margin-top: 32px; gap: 10px; }
+  .hstat-v { font-size: 21px; }
+  .land-sec { padding: 44px 16px; }
+  .cta-box { padding: 0 16px; margin-bottom: 48px; }
+  .cta-inner { padding: 38px 20px; }
+  .hero-cta .btn { width: 100%; }
+  .land-foot { justify-content: center; text-align: center; }
+}
+</style>
+</head>
+<body class="land">
+
+<!-- ================= NAV ================= -->
+<nav class="land-nav">
+  <a class="land-brand" href="/landing.html">
+    <img class="land-logo" src="/logo.svg?v=20261205a" alt="Logo VN30F1M Supertrend" width="44" height="44">
+    <span class="land-brand-txt">
+      <span class="land-brand-name">VN30F1M Supertrend</span>
+      <span class="land-brand-sub">Hợp đồng tương lai · HOSE</span>
+    </span>
+  </a>
+  <div class="land-nav-right">
+    <button class="btn btn-icon btn-sm" id="themeBtn" title="Đổi giao diện sáng/tối" aria-label="Đổi giao diện sáng/tối">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+      </svg>
+    </button>
+    <a class="btn btn-sm" href="/">Vào bảng điều khiển</a>
+  </div>
+</nav>
+
+<!-- ================= HERO ================= -->
+<header class="hero">
+  <span class="hero-eyebrow"><span class="dot"></span> Tín hiệu realtime · Cập nhật mỗi 3 giây</span>
+
+  <h1>Supertrend cho <em>VN30F1M</em><br>theo thời gian thực</h1>
+
+  <p>
+    Theo dõi tín hiệu Supertrend trên hợp đồng tương lai VN30F1M — đồng thời nhiều khung giờ,
+    biểu đồ LivewireCharts, backtest nhanh và nhật ký lệnh của riêng bạn. Tất cả trong một
+    bảng điều khiển duy nhất, chạy hoàn toàn cục bộ.
+  </p>
+
+  <div class="hero-cta">
+    <a class="btn btn-primary-grad" href="/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
+      </svg>
+      Mở bảng điều khiển
+    </a>
+    <a class="btn btn-outline" href="#tinh-nang">Tìm hiểu tính năng</a>
+  </div>
+
+  <div class="hero-stats">
+    <div class="hstat">
+      <div class="hstat-v">4</div>
+      <div class="hstat-t">Khung giờ song song</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-v">3s</div>
+      <div class="hstat-t">Chu kỳ cập nhật</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-v">100%</div>
+      <div class="hstat-t">Chạy cục bộ</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-v">∞</div>
+      <div class="hstat-t">Lịch sử lệnh</div>
+    </div>
+  </div>
+</header>
+
+<!-- ================= MARQUEE TÍN HIỆU ================= -->
+<div class="sig-strip marquee" aria-hidden="true">
+  <div>
+    <span class="sig-item is-up"><span class="dot"></span> VN30F1M <span class="mono">1.284,50</span> <span style="color:var(--up)">▲ +12,50</span></span>
+    <span class="sig-item is-up"><span class="dot"></span> M5 <span class="mono">Mua</span> · Supertrend 1.279,80</span>
+    <span class="sig-item is-down"><span class="dot"></span> M15 <span class="mono">Bán</span> · Supertrend 1.290,20</span>
+    <span class="sig-item is-up"><span class="dot"></span> H1 <span class="mono">Mua</span> · Supertrend 1.268,40</span>
+    <span class="sig-item is-down"><span class="dot"></span> D1 <span class="mono">Chờ</span> · Đảo chiều cần xác nhận</span>
+    <span class="sig-item is-up"><span class="dot"></span> VN30F1M <span class="mono">1.284,50</span> <span style="color:var(--up)">▲ +12,50</span></span>
+    <span class="sig-item is-up"><span class="dot"></span> M5 <span class="mono">Mua</span> · Supertrend 1.279,80</span>
+    <span class="sig-item is-down"><span class="dot"></span> M15 <span class="mono">Bán</span> · Supertrend 1.290,20</span>
+    <span class="sig-item is-up"><span class="dot"></span> H1 <span class="mono">Mua</span> · Supertrend 1.268,40</span>
+    <span class="sig-item is-down"><span class="dot"></span> D1 <span class="mono">Chờ</span> · Đảo chiều cần xác nhận</span>
+  </div>
+</div>
+
+<!-- ================= TÍNH NĂNG ================= -->
+<section class="land-sec" id="tinh-nang">
+  <div class="sec-head">
+    <span class="sec-tag">Tính năng</span>
+    <h2>Mọi thứ bạn cần để đọc tín hiệu</h2>
+    <p>Không phải bảng tính rời rạc — tín hiệu, biểu đồ, kiểm thử và ghi chú giao dịch nằm chung một nơi.</p>
+  </div>
+
+  <div class="feat-grid">
+    <article class="feat">
+      <div class="feat-ico is-up">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
+        </svg>
+      </div>
+      <h3>Đa khung giờ cùng lúc</h3>
+      <p>Xem M1, M5, M15, H1 và D1 trong một hàng thẻ, so sánh nhanh xu hướng ngắn hạn với dài hạn.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Tín hiệu Mua / Bán / Chờ theo từng khung</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Điểm vào và điểm ra được đánh dấu rõ</li>
+      </ul>
+    </article>
+
+    <article class="feat">
+      <div class="feat-ico is-info">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 15l4-5 3 3 5-7"/>
+        </svg>
+      </div>
+      <h3>Biểu đồ realtime</h3>
+      <p>LightweightCharts vẽ nến, đường Supertrend và điểm vào lệnh. Tự động cuộn theo giá mới.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Màu nến theo token sáng/tối</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Hiển thị điểm vào lệnh lịch sử</li>
+      </ul>
+    </article>
+
+    <article class="feat">
+      <div class="feat-ico is-warn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="14" y="6" width="3" height="11" rx="1"/>
+        </svg>
+      </div>
+      <h3>Backtest nhanh</h3>
+      <p>Chạy lại chiến lược trên dữ liệu lịch sử với tham số tùy chỉnh để đánh giá độ tin cậy tín hiệu.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Đo độ ăn lãi, drawdown và tỷ lệ thắng</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Biểu đồ vùng lãi/lỗ trực tiếp</li>
+      </ul>
+    </article>
+
+    <article class="feat">
+      <div class="feat-ico is-down">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/>
+        </svg>
+      </div>
+      <h3>Nhật ký lệnh</h3>
+      <p>Ghi lại từng lệnh của bạn kèm giá vào, giá ra, điểm và lời ý để rà soát sau mỗi phiên.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Lưu vào SQLite cục bộ, không mất dữ liệu</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Lọc theo trạng thái và ngày</li>
+      </ul>
+    </article>
+
+    <article class="feat">
+      <div class="feat-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.34 6.34 4.93 4.93M19.07 19.07l-1.41-1.41M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/><circle cx="12" cy="12" r="3.5"/>
+        </svg>
+      </div>
+      <h3>Giao diện sáng/tối</h3>
+      <p>Chuyển theme tức thì, lưu lựa chọn vào cơ sở dữ liệu và đồng bộ lại khi mở lại trình duyệt.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Tuân thủ token màu chuẩn của design system</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Responsive trên cả máy tính lẫn điện thoại</li>
+      </ul>
+    </article>
+
+    <article class="feat">
+      <div class="feat-ico is-up">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="18" height="11" x="3" y="4" rx="2"/><path d="M7 9h10"/>
+        </svg>
+      </div>
+      <h3>Chạy hoàn toàn cục bộ</h3>
+      <p>Một tiến trình Python, không server đám mây, không API key. Dữ liệu và lịch sử lệnh nằm trên máy của bạn.</p>
+      <ul class="feat-list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Không phụ thuộc dịch vụ bên thứ ba</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Có thể tắt mở nhanh bằng một lệnh</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<!-- ================= CÁCH DÙNG ================= -->
+<section class="land-sec" id="huong-dan">
+  <div class="sec-head">
+    <span class="sec-tag">Bắt đầu</span>
+    <h2>Ba bước để có tín hiệu</h2>
+    <p>Không cần cài đặt phức tạp. Mở trang, chọn khung giờ, và bắt đầu ghi lại lệnh của bạn.</p>
+  </div>
+
+  <div class="steps-grid">
+    <div class="step">
+      <div class="step-n">1</div>
+      <h3>Khởi động bot</h3>
+      <p>Chạy lệnh mở server cục bộ, trình duyệt tự động truy cập bảng điều khiển.</p>
+    </div>
+    <div class="step">
+      <div class="step-n">2</div>
+      <h3>Chọn khung giờ</h3>
+      <p>Bấm vào thẻ M1, M5, M15, H1 hoặc D1 để xem biểu đồ và nhật ký tín hiệu của khung đó.</p>
+    </div>
+    <div class="step">
+      <div class="step-n">3</div>
+      <h3>Ghi lại lệnh</h3>
+      <p>Lưu điểm vào, điểm ra và lời ý vào nhật ký để có cơ sở cải thiện chiến lược.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CHIẾN LƯỢC ================= -->
+<section class="land-sec" id="chien-luoc">
+  <div class="sec-head">
+    <span class="sec-tag">Chiến lược</span>
+    <h2>Hai cách vào lệnh</h2>
+    <p>Bot theo dõi đồng thời hai điều kiện vào lệnh, bạn có thể chọn cách nào khớp với phong cách giao dịch của mình.</p>
+  </div>
+
+  <div class="strat-row">
+    <div class="strat">
+      <div class="strat-top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12h4l3-8 4 16 3-8h6"/>
+        </svg>
+        <h3>Cả 4 đường cùng hợp nhất</h3>
+      </div>
+      <p class="strat-desc">Tín hiệu chỉ xuất hiện khi nhiều khung giờ cùng đồng thuận — bộ lọc nhiễu mạnh nhất, phù hợp người ưu tiên an toàn.</p>
+      <div class="strat-cond">
+        <div class="cond is-up"><span class="dot"></span> Đủ 4 khung cùng chiều <small>giảm nhiễu</small></div>
+        <div class="cond is-up"><span class="dot"></span> Xác nhận bằng cả giá và cấu trúc nến <small>chắc chắn</small></div>
+        <div class="cond is-down"><span class="dot"></span> Ít tín hiệu hơn, chất lượng cao hơn <small>chọn lọc</small></div>
+      </div>
+    </div>
+
+    <div class="strat">
+      <div class="strat-top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+        </svg>
+        <h3>Đường gần nhất đổi chiều</h3>
+      </div>
+      <p class="strat-desc">Tín hiệu đến sớm hơn khi đường Supertrend gần nhất đảo chiều — nhiều cơ hội hơn, đòi hỏi phản ứng nhanh hơn.</p>
+      <div class="strat-cond">
+        <div class="cond is-up"><span class="dot"></span> Supertrend đường gần nhất đổi chiều <small>phản ứng nhanh</small></div>
+        <div class="cond is-up"><span class="dot"></span> Có thể dùng làm tín hiệu dẫn dắt <small>linh hoạt</small></div>
+        <div class="cond is-down"><span class="dot"></span> Nhiều tín hiệu nhiễu hơn cần lọc <small>chọn lọc</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CTA ================= -->
+<div class="cta-box">
+  <div class="cta-inner">
+    <h2>Sẵn sàng theo dõi thị trường?</h2>
+    <p>Mở bảng điều khiển để xem tín hiệu Supertrend đang chạy trên khung giờ nào, giá vào bao nhiêu và điểm chuyển hướng nằm ở đâu.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary-grad" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14M13 6l6 6-6 6"/>
+        </svg>
+        Bắt đầu ngay
+      </a>
+      <a class="btn btn-outline" href="/landing.html#huong-dan">Xem hướng dẫn</a>
+    </div>
+  </div>
+</div>
+
+<!-- ================= FOOTER ================= -->
+<footer class="land-foot">
+  <span>© 2026 VN30F1M Supertrend · Công cụ theo dõi tín hiệu cá nhân</span>
+  <span class="foot-links">
+    <a href="/">Bảng điều khiển</a>
+    <a href="/landing.html#tinh-nang">Tính năng</a>
+    <a href="/landing.html#chien-luoc">Chiến lược</a>
+  </span>
+</footer>
+
+<script>
+/* Theme toggle — dùng chung key với bảng điều khiển */
+(function () {
+  var KEY = "vn30-theme";
+  var root = document.documentElement;
+  try {
+    var saved = localStorage.getItem(KEY);
+    if (!saved) {
+      saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    if (saved === "dark") root.classList.add("dark");
+  } catch (e) { /* localStorage bị chặn — dùng mặc định light */ }
+
+  var btn = document.getElementById("themeBtn");
+  if (!btn) return;
+  btn.addEventListener("click", function () {
+    var dark = root.classList.toggle("dark");
+    var v = dark ? "dark" : "light";
+    try { localStorage.setItem(KEY, v); } catch (e) {}
+    btn.setAttribute("title", dark ? "Chuyển giao diện sáng" : "Chuyển giao diện tối");
+  });
+})();
+</script>
+</body>
+</html>

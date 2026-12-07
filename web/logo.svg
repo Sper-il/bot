@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="VN30F1M Supertrend">
+  <title>VN30F1M Supertrend</title>
+  <defs>
+    <!-- Vàng kim loại: sáng ở trên, đậm ở dưới -->
+    <linearGradient id="kc-gold" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%"   stop-color="#FFF3D0"/>
+      <stop offset="20%"  stop-color="#FFDD85"/>
+      <stop offset="46%"  stop-color="#F7B72B"/>
+      <stop offset="72%"  stop-color="#DB920D"/>
+      <stop offset="100%" stop-color="#A96706"/>
+    </linearGradient>
+
+    <!-- Đế vương miện: đậm hơn thân -->
+    <linearGradient id="kc-gold-deep" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%"   stop-color="#FFD873"/>
+      <stop offset="40%"  stop-color="#E09A10"/>
+      <stop offset="100%" stop-color="#965904"/>
+    </linearGradient>
+
+    <!-- Dải ribbon Supertrend -->
+    <linearGradient id="kc-ribbon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%"   stop-color="#22D3A6"/>
+      <stop offset="50%"  stop-color="#22B8E8"/>
+      <stop offset="100%" stop-color="#4C7DF5"/>
+    </linearGradient>
+
+    <linearGradient id="kc-bgg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#161D33"/>
+      <stop offset="50%"  stop-color="#0D1220"/>
+      <stop offset="100%" stop-color="#06080F"/>
+    </linearGradient>
+
+    <radialGradient id="kc-glow" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0%"   stop-color="#4C7DF5" stop-opacity=".30"/>
+      <stop offset="55%"  stop-color="#4C7DF5" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#4C7DF5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- ===== Nền ===== -->
+  <rect width="64" height="64" rx="16" fill="url(#kc-bgg)"/>
+  <rect width="64" height="64" rx="16" fill="url(#kc-glow)"/>
+
+  <!-- Viền kim mảnh -->
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5"
+        fill="none" stroke="#F5B324" stroke-opacity=".34" stroke-width="1.4"/>
+
+  <!-- ===== Dải ribbon Supertrend: LIỀN MẠCH, vẽ TRƯỚC vương miện ===== -->
+  <path d="M6 52.5 H58"
+        fill="none" stroke="url(#kc-ribbon)" stroke-width="4.2" stroke-linecap="round"/>
+
+  <!-- ===== VƯƠNG MIỆN 5 ĐỈNH (che giữa ribbon) ===== -->
+  <path d="M12 33.5
+           L18.5 25.5
+           L26 35
+           L32 17.5
+           L38 35
+           L45.5 25.5
+           L52 33.5
+           L48.6 45
+           L15.4 45 Z"
+        fill="url(#kc-gold)"
+        stroke="#7A4B03" stroke-opacity=".55" stroke-width="0.9"
+        stroke-linejoin="round"/>
+
+  <!-- Đế vương miện -->
+  <rect x="14.6" y="43.6" width="34.8" height="4.6" rx="1.8" fill="url(#kc-gold-deep)"/>
+  <rect x="14.6" y="43.6" width="34.8" height="1.6" rx="0.8" fill="#FFEFC0" fill-opacity=".5"/>
+
+  <!-- Ngọc trên đỉnh cao nhất (giữa) -->
+  <circle cx="32" cy="13.4" r="3.3" fill="#FF3D6E"/>
+  <circle cx="32" cy="13.4" r="3.3" fill="none" stroke="#FFB3C6" stroke-opacity=".85" stroke-width="1"/>
+  <circle cx="30.95" cy="12.35" r="1.1" fill="#FFF" fill-opacity=".95"/>
+
+  <!-- Ngọc trên 2 đỉnh giữa -->
+  <circle cx="26" cy="30.6" r="1.85" fill="#2AD4F0"/>
+  <circle cx="26" cy="30.6" r="1.85" fill="none" stroke="#BFF0FC" stroke-opacity=".85" stroke-width="0.85"/>
+  <circle cx="25.4" cy="30" r="0.6" fill="#FFF" fill-opacity=".9"/>
+
+  <circle cx="38" cy="30.6" r="1.85" fill="#2AD4F0"/>
+  <circle cx="38" cy="30.6" r="1.85" fill="none" stroke="#BFF0FC" stroke-opacity=".85" stroke-width="0.85"/>
+  <circle cx="37.4" cy="30" r="0.6" fill="#FFF" fill-opacity=".9"/>
+
+  <!-- Ngọc trên đế (điểm nhấn giữa) -->
+  <circle cx="32" cy="45.9" r="2.6" fill="#10131F"/>
+  <circle cx="32" cy="45.9" r="1.7" fill="#F7C84E"/>
+  <circle cx="31.4" cy="45.3" r="0.55" fill="#FFF" fill-opacity=".8"/>
+</svg>

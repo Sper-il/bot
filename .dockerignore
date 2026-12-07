@@ -1,0 +1,29 @@
+# Loại trừ khỏi Docker build context (giữ image nhỏ & tránh lộ secret)
+.git
+.gitignore
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Dữ liệu runtime
+data/
+out/
+*.log
+.server.log
+
+# Secret
+.env
+.env.*
+!.env.example
+
+# Tests & scripts dev
+tests/
+scripts/_probe*
+scripts/_gen_*
+docs/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
