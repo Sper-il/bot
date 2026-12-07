@@ -1,0 +1,172 @@
+# =====================================================================
+# Render Blueprint — deploy kiến trúc đầy đủ trên Render
+#
+#   render.yaml          -> file này (Render tự đọc khi "New > Blueprint")
+#   web/                 -> giao diện + API + SSE + webhook Telegram
+#   bot                  -> tiến trình quét FireAnt, sinh tín hiệu 24/7
+#   notify               -> worker gửi Telegram/Email bất đồng bộ
+#
+# Tài liệu: docs/OPERATIONS.md
+# =====================================================================
+
+databases:
+  - name: vn30-postgres
+    databaseName: vn30bot
+    user: vn30
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+
+  - name: vn30-redis
+    plan: starter
+    ipAllowList: []          # chỉ trong cùng Render network
+
+services:
+  # -------------------------------------------------------------------
+  # WEB — giao diện + API + SSE + webhook Telegram
+  # -------------------------------------------------------------------
+  - type: web
+    name: vn30-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vn30-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromDatabase:
+          name: vn30-redis
+          property: connectionString
+      - key: BASE_URL
+        fromService:
+          type: web
+          name: vn30-web
+          property: host
+      - key: PYTHONPATH
+        value: /app/src
+      - key: WEB_DIR
+        value: /app/web
+      - key: DATA_DIR
+        value: /app/data
+      - key: OUT_DIR
+        value: /app/out
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      # --- Tách bot ra container riêng (vn30-bot) ---
+      - key: BOT_RUN_IN_WEB
+        value: "0"
+      # --- Telegram ---
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      # --- Google OAuth ---
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      # --- SMTP (email) ---
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # --- Nguồn dữ liệu cho web (chỉ để hiển thị) ---
+      - key: BOT_SOURCE
+        value: fireant
+
+  # -------------------------------------------------------------------
+  # BOT — tiến trình duy nhất gọi FireAnt, sinh tín hiệu 24/7
+  # -------------------------------------------------------------------
+  - type: worker
+    name: vn30-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: singapore
+    dockerCommand: python -m src.bot_worker
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vn30-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromDatabase:
+          name: vn30-redis
+          property: connectionString
+      - key: BOT_SOURCE
+        value: fireant
+      - key: BOT_TP_MODE
+        value: rr
+      - key: BOT_MAIN_TF
+        value: "5"
+      - key: BOT_ALERT_ALL
+        value: "0"
+      - key: WORKER_ENABLED
+        value: "1"
+      - key: WORKER_SEPARATE
+        value: "0"        # worker thông báo chạy chung tiến trình bot
+      - key: PYTHONPATH
+        value: /app/src
+      - key: DATA_DIR
+        value: /app/data
+      - key: OUT_DIR
+        value: /app/out
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      # --- FireAnt (nếu dùng token riêng) ---
+      - key: FIREANT_TOKEN
+        sync: false
+
+  # -------------------------------------------------------------------
+  # NOTIFY — worker gửi Telegram/Email, tách riêng để không block bot
+  # -------------------------------------------------------------------
+  - type: worker
+    name: vn30-notify
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: singapore
+    dockerCommand: python -m src.notifiers.worker
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vn30-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromDatabase:
+          name: vn30-redis
+          property: connectionString
+      - key: PYTHONPATH
+        value: /app/src
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false

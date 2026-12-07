@@ -231,7 +231,13 @@ function renderTFs(){
   const box = $("tfs");
   const keys = tfKeys();
   if (!keys.length){
-    box.innerHTML = `<div class="card" style="padding:0"><div class="empty">
+    const errTxt = state.meta && state.meta.error;
+    box.innerHTML = errTxt
+      ? `<div class="card" style="padding:0"><div class="empty">
+      <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></div>
+      <div class="empty-t">Không tải được dữ liệu nến</div>
+      <div class="empty-d">${esc(errTxt)}</div></div></div>`
+      : `<div class="card" style="padding:0"><div class="empty">
       <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
       <div class="empty-t">Đang nạp lịch sử nến</div>
       <div class="empty-d">Đang tính Supertrend. Nếu màn hình này kéo dài, hãy kiểm tra nguồn dữ liệu.</div>

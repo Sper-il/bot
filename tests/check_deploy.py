@@ -48,6 +48,7 @@ def check_files():
         ".dockerignore",
         ".env.example",
         "docker-compose.yml",
+        "render.yaml",
         "deploy/Dockerfile",
         "deploy/entrypoint.sh",
         "deploy/install.sh",
@@ -56,6 +57,8 @@ def check_files():
         "migrations/001_init.sql",
         "src/bot_worker.py",
         "src/setup_telegram.py",
+        "scripts/render_deploy.py",
+        "scripts/oauth_setup.py",
         "src/notifiers/base.py",
         "src/notifiers/telegram.py",
         "src/notifiers/email.py",
@@ -102,6 +105,71 @@ def check_env_example():
     return 0
 
 
+def check_render():
+    """Kiem tra render.yaml (Blueprint) — cau hinh deploy PaaS."""
+    path = os.path.join(ROOT, "render.yaml")
+    if not os.path.exists(path):
+        print("THIEU render.yaml")
+        return 1
+    if not yaml:
+        return 0
+    with open(path, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+
+    services = d.get("services") or []
+    dbs = d.get("databases") or []
+    names = [s.get("name") for s in services]
+    dbnames = [x.get("name") for x in dbs]
+
+    print("databases:", dbnames)
+    print("services :", names)
+    print()
+
+    # Phai co du 3 service: web / bot / notify
+    required = {"vn30-web", "vn30-bot", "vn30-notify"}
+    missing = required - set(names)
+    if missing:
+        print("THIEU service:", missing)
+        return 1
+
+    # Web phai co healthcheck + BOT_RUN_IN_WEB=0 (tach bot khoi web container)
+    web = next((s for s in services if s.get("name") == "vn30-web"), None)
+    if not web:
+        print("THIEU vn30-web")
+        return 1
+    if web.get("type") != "web":
+        print("vn30-web phai co type=web")
+        return 1
+    if not web.get("healthCheckPath"):
+        print("vn30-web thieu healthCheckPath")
+        return 1
+
+    envs = {e.get("key"): e.get("value") for e in (web.get("envVars") or [])}
+    if envs.get("BOT_RUN_IN_WEB") != "0":
+        print("vn30-web phai co BOT_RUN_IN_WEB=0 (bot chay container rieng)")
+        return 1
+
+    # Bot phai tro DATABASE_URL tu Render Postgres
+    bot = next((s for s in services if s.get("name") == "vn30-bot"), None)
+    if bot:
+        benv = {e.get("key"): e for e in (bot.get("envVars") or [])}
+        db_link = benv.get("DATABASE_URL") or {}
+        if not db_link.get("fromDatabase"):
+            print("vn30-bot thieu DATABASE_URL tu Render Postgres")
+            return 1
+
+    # Moi service phai tro DATABASE_URL + REDIS_URL
+    for s in services:
+        keys = {e.get("key") for e in (s.get("envVars") or [])}
+        for need in ("DATABASE_URL", "REDIS_URL"):
+            if need not in keys:
+                print("  %s thieu %s" % (s.get("name"), need))
+                return 1
+
+    print("render.yaml OK: %d databases, %d services." % (len(dbs), len(services)))
+    return 0
+
+
 if __name__ == "__main__":
     rc = 0
     rc |= check_files()
@@ -109,6 +177,8 @@ if __name__ == "__main__":
     rc |= check_env_example()
     print()
     rc |= check_compose()
+    print()
+    rc |= check_render()
     print()
     print("KET QUA:", "OK" if rc == 0 else "CO LOI")
     sys.exit(rc)

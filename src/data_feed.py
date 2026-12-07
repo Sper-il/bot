@@ -171,18 +171,22 @@ def fetch_1m(force: bool = False, provider=None) -> pd.DataFrame:
             return _cache_df.copy()
 
         # --- gọi FireAnt (có retry + backoff: FireAnt hay trả rỗng khi bị throttle) ---
+        disk = _read_disk()
+        # Khi khởi động lạnh (chưa có cache đĩa), fail nhanh để UI sớm thấy lỗi thay vì treo 2+ phút.
+        attempts = 2 if disk.empty else MAX_ATTEMPTS
+        backoff = 3.0 if disk.empty else RETRY_BACKOFF
         last_exc = None
-        for attempt in range(MAX_ATTEMPTS):
+        token_override = None
+        for attempt in range(attempts):
             try:
                 if provider is None:
                     import fireant_get_bars as fg
-                    raw = fg.fetch_bars("VN30F1M", days=FETCH_DAYS)
+                    raw = fg.fetch_bars("VN30F1M", days=FETCH_DAYS, token=token_override)
                 else:
                     raw = provider.fetch_1m()
                 new = _normalize(raw)
                 if new.empty:
                     raise RuntimeError("FireAnt trả về 0 nến")
-                disk = _read_disk()
                 merged = _merge(disk, new)
                 _write_disk(merged)
                 _cache_df = merged
@@ -192,14 +196,20 @@ def fetch_1m(force: bool = False, provider=None) -> pd.DataFrame:
             except Exception as e:
                 last_exc = e
                 _last_error = repr(e)
-                if attempt < MAX_ATTEMPTS - 1:
+                print(f"[data_feed] Lần thử {attempt + 1}/{attempts} lỗi: {e!r}", flush=True)
+                if provider is None and attempt == 0:
+                    try:
+                        from fireant_get_token import get_token
+                        token_override = get_token()
+                    except Exception:
+                        pass
+                if attempt < attempts - 1:
                     # FireAnt giới hạn tần suất: nghỉ luỹ thử, không spam.
-                    time.sleep(RETRY_BACKOFF * (attempt + 1))
+                    time.sleep(backoff * (attempt + 1))
                     continue
                 break
         print(f"[data_feed] FireAnt lỗi: {last_exc!r}", flush=True)
         # Fallback: nến cũ trên đĩa (không dùng nến rỗng để tránh hiển thị sai)
-        disk = _read_disk()
         if not disk.empty:
             if _cache_df is None or len(disk) > len(_cache_df):
                 _cache_df = disk

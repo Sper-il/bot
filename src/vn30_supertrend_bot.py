@@ -1304,25 +1304,26 @@ class LiveRunner:
                     STATE["pre"].pop(k, None)
 
     def step(self, now):
-        df1 = None
-        errors = []
-        for attempt in range(3):
-            try:
-                # Ưu tiên data_feed (cache dùng chung): trong mô hình đa người dùng
-                # chỉ có MỘT lần gọi FireAnt cho tất cả user.
+        if isinstance(self.provider, FireAntProvider):
+            # data_feed đã tự retry + backoff + fallback cache đĩa bên trong.
+            import data_feed
+            df1 = data_feed.fetch_1m()
+            if df1 is None or df1.empty:
+                raise ValueError("Nguồn dữ liệu FireAnt trả về rỗng")
+        else:
+            df1 = None
+            errors = []
+            for attempt in range(3):
                 try:
-                    import data_feed
-                    df1 = data_feed.fetch_1m()
-                except Exception:
                     df1 = self.provider.fetch_1m()
-                if df1 is None or df1.empty:
-                    raise ValueError("Nguồn dữ liệu trả về rỗng")
-                break
-            except Exception as ex:
-                errors.append(repr(ex))
-                _time.sleep(2 + attempt * 3)
-        if df1 is None:
-            raise RuntimeError("Không lấy được dữ liệu sau 3 lần thử: " + " | ".join(errors))
+                    if df1 is None or df1.empty:
+                        raise ValueError("Nguồn dữ liệu trả về rỗng")
+                    break
+                except Exception as ex:
+                    errors.append(repr(ex))
+                    _time.sleep(2 + attempt * 3)
+            if df1 is None:
+                raise RuntimeError("Không lấy được dữ liệu sau 3 lần thử: " + " | ".join(errors))
         # Lưu bản nến để dùng lại cho backtest / warm-up.
         # data_feed cũng giữ một bản cache riêng (data/vn30f1m_1m_cache.csv).
         # PHẢI reset_index() với index=time: nếu to_csv(index=False) thì cột thời gian
@@ -1448,11 +1449,33 @@ def main():
     prov = get_provider(a)
     if a.cmd == "backtest":
         run_backtest(prov.fetch_1m(), tuple(int(x) for x in a.tf.split(",")) if a.tf else (CFG.main_tf,))
-    else:
-        if a.cmd == "ui":
-            STATE["provider"] = prov
-            start_dashboard(a.host, a.port)
-        run_live(prov, a.tp)
+        return
+
+    # ---- UI ----
+    if a.cmd == "ui":
+        STATE["provider"] = prov
+        start_dashboard(a.host, a.port)
+
+        # Web container CÓ chạy bot luôn không?
+        #   - Render 1 service (đơn giản): mặc định CÓ -> bot + web chung container.
+        #   - Render 3 service (render.yaml): đặt BOT_RUN_IN_WEB=0 -> bot chạy
+        #     container riêng, web container chỉ phục vụ giao diện/API.
+        #   Lý do tách: deploy/restart web không làm gián đoạn tín hiệu.
+        run_in_web = os.getenv("BOT_RUN_IN_WEB", "1").strip().lower() not in ("0", "false", "no")
+        if not run_in_web:
+            print("BOT_RUN_IN_WEB=0 -> container này chỉ phục vụ web/API. "
+                  "Bot chạy ở worker riêng.", flush=True)
+            _idle_web(a.host, a.port)
+            return
+
+    run_live(prov, a.tp)
+
+
+def _idle_web(host, port):
+    """Giữ web server sống mà không chạy bot (bot ở container riêng)."""
+    import time as _t
+    while True:
+        _t.sleep(3600)
 
 
 if __name__ == "__main__":

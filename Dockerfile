@@ -56,6 +56,7 @@ ENV PYTHONPATH=/app/src \
     DATA_DIR=/app/data \
     OUT_DIR=/app/out
 
+# Render/Docker inject PORT. Render dùng 10000, local/VPS dùng 8000.
 EXPOSE 8000
 
 # Healthcheck: gọi /healthz của web app
@@ -63,4 +64,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD sh -c 'curl -fsS http://127.0.0.1:${PORT:-8000}/healthz || exit 1'
 
 # Mặc định chạy web app (tự nhận biến PORT của Render/PaaS hoặc mặc định 8000)
-CMD ["sh", "-c", "python src/vn30_supertrend_bot.py ui --source fireant --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render có thể override bằng `dockerCommand` (vd: python -m src.bot_worker)
+CMD ["sh", "-c", "python src/vn30_supertrend_bot.py ui --source ${BOT_SOURCE:-fireant} --host 0.0.0.0 --port ${PORT:-8000}"]

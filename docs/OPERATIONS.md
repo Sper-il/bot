@@ -123,6 +123,55 @@ Kết quả `/healthz` mong đợi:
 
 ## 4. Thiết lập Google OAuth
 
+### 4.0 Tạo credentials (chi tiết từng bước)
+
+1. **Tạo project** — [console.cloud.google.com](https://console.cloud.google.com) →
+   Project picker → **New Project** → đặt tên (vd `VN30 Supertrend`) → **Create**.
+
+2. **Bật API** — menu trái → **APIs & Services** → **Library** → tìm và **Enable**:
+   - `People API`
+   - `Google+ API` (Google hay đòi để cấp quyền `openid email profile`)
+
+3. **Tạo OAuth client** — **APIs & Services** → **Credentials** →
+   **Create Credentials** → **OAuth client ID** → **Web application** → tên `VN30 Web`.
+
+4. **Điền URI** (2 ô, dùng đúng domain sẽ deploy):
+
+   | Ô | Giá trị |
+   |---|---|
+   | Authorized redirect URIs | `https://<domain>/auth/google/callback` |
+   | Authorized JavaScript origins | `https://<domain>` |
+
+   → **Create**.
+
+5. **Copy 2 giá trị** — popup hiện ra:
+   ```
+   Client ID:     123456789-abc.apps.googleusercontent.com
+   Client secret: GOCSPX-xxxxxxxxxxxxxxxxxxxx
+   ```
+
+6. **Đưa vào biến môi trường** (Render: Dashboard → Service → Environment):
+
+   ```bash
+   GOOGLE_CLIENT_ID=123456789-abc.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-xxxxxxxxxxxxxxxxxxxx
+   GOOGLE_REDIRECT_URI=https://<domain>/auth/google/callback
+   ```
+
+7. **Kiểm tra** — mở `https://<domain>/login.html` → bấm "Tiếp tục với Google".
+
+> ⚠ **Render có thể đổi tên service** → URL đổi → redirect URI không khớp →
+> lỗi `redirect_uri_mismatch`. Nên **gắn domain thật** trước (Render →
+> Settings → Custom Domains, Render tự cấp SSL), rồi dùng domain đó cho cả
+> OAuth lẫn `BASE_URL`.
+
+> ⚠ **Không có OAuth = mô hình đa người dùng KHÔNG hoạt động.** Khi thiếu
+> `GOOGLE_CLIENT_ID`/`SECRET`, `auth.current_user()` trả về user mặc định duy
+> nhất (`ensure_user()`) → **mọi người truy cập dùng chung 1 tài khoản**, không
+> tách được kênh Telegram/Email riêng. `OAUTH_DISABLED=1` chỉ dành cho dev local.
+
+### 4.1 Deploy trên VPS (tóm tắt)
+
 1. Vào [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
 2. Tạo project (nếu chưa có) → bật **OAuth 2.0 Client IDs**.
 3. **Credentials → Create Credentials → OAuth client ID → Web application**.
@@ -432,9 +481,117 @@ git log --oneline -5
 git checkout <commit-tốt> && docker compose build && docker compose up -d bot
 ```
 
+### 11.1 Nâng cấp không gián đoạn trên Render
+
+Render tự build lại image khi push commit mới. Vì đã tách 3 service (§12.2),
+chỉ service được deploy lại bị gián đoạn:
+
+```bash
+git commit -am "feat: them 3 muc TP goi y" && git push
+```
+
+| Commit đụng file | Service nào restart | Tín hiệu có bị gián đoạn? |
+|---|---|---|
+| `web/` | `vn30-web` | Không |
+| `src/notifiers/` | `vn30-notify` | Không |
+| `src/vn30_supertrend_bot.py` | cả 3 | Có, vài giây |
+
+Muốn **zero downtime** tuyệt đối → dùng 2 bản bot (blue/green): deploy bản mới
+vào worker tạm, đợi heartbeat `ok`, rồi mới đổi. Xem §9.
+
 ---
 
-## 12. Bảo mật
+## 12. Deploy lên Render (PaaS — thay cho VPS)
+
+Render hỗ trợ chạy cả Docker lẫn Python service. Có **2 cách**:
+
+### 13.1 Nhanh — 1 service duy nhất (dùng để thử)
+
+Tạo **Web Service** trên Render:
+
+| Trường | Giá trị |
+|---|---|
+| Runtime | Docker |
+| Dockerfile path | `./Dockerfile` |
+| Region | Singapore (gần Việt Nam) |
+| Health check path | `/healthz` |
+
+Biến môi trường:
+
+```
+PORT                  (Render tự set)
+BOT_SOURCE            fireant
+BOT_RUN_IN_WEB        1          # web container chạy luôn bot
+SECRET_KEY            (bấm Generate)
+TELEGRAM_BOT_TOKEN    9234739560:AAFcTqVNMGL6vSXlqHJqVkeHGJHTgOFmjms
+GOOGLE_CLIENT_ID      ...
+GOOGLE_CLIENT_SECRET  ...
+SMTP_HOST / SMTP_USER / SMTP_PASS / SMTP_FROM
+```
+
+> ⚠ **Không set `DATABASE_URL`** → app dùng SQLite trong container → **mất sạch dữ liệu
+> mỗi lần deploy**. Chỉ dùng cho demo, KHÔNG dùng khi đã có user thật.
+
+### 13.2 Chuẩn — Blueprint 3 service + Postgres + Redis (khuyến nghị)
+
+Repo có sẵn [`render.yaml`](../render.yaml). Trên Render: **New → Blueprint** → chọn repo.
+
+Render sẽ tự tạo:
+
+```
+vn30-postgres   (basic-256mb)   ← DATABASE_URL tự động
+vn30-redis      (starter)       ← REDIS_URL tự động
+vn30-web        (web, starter)  ← BOT_RUN_IN_WEB=0
+vn30-bot        (worker)        ← python -m src.bot_worker
+vn30-notify     (worker)        ← python -m src.notifiers.worker
+```
+
+Sau khi Blueprint tạo xong, điền các `sync: false` trong Dashboard:
+
+- `TELEGRAM_BOT_TOKEN` (cả 3 service)
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (web)
+- `SMTP_*` (notify)
+- `FIREANT_TOKEN` (bot, nếu dùng)
+
+**Tại sao tách 3 service?**
+
+| Service | Vai trò | Khi deploy lại |
+|---|---|---|
+| `vn30-web` | Giao diện + API + SSE | Chỉ gián đoạn web vài giây |
+| `vn30-bot` | Quét FireAnt, sinh tín hiệu | **Không ảnh hưởng tín hiệu** |
+| `vn30-notify` | Gửi Telegram/Email | Không ảnh hưởng tín hiệu |
+
+### 13.3 Sau khi deploy — đăng ký webhook Telegram
+
+```bash
+# Lấy URL web (https://vn30-web.onrender.com)
+python src/setup_telegram.py --url https://vn30-web.onrender.com
+```
+
+Render service miễn phí **ngủ sau 15 phút không có request** → lần mở đầu tiên
+sẽ chậm ~50s (cold start). Nếu cần 24/7 thật sự, dùng plan `starter` (có tính
+theo giờ) hoặc VPS theo §2.
+
+### 13.4 Kiểm tra sau khi deploy
+
+```bash
+# 1. Health
+curl -s https://vn30-web.onrender.com/healthz | python -m json.tool
+#   Kỳ vọng: {"ok": true, "backend": "postgres", ...}
+
+# 2. Bot có quét nến?
+curl -s https://vn30-web.onrender.com/api/health | python -m json.tool
+#   Kỳ vọng: health.lag_minutes < 3, health.fireant_status == "ok"
+
+# 3. Render Dashboard > Logs (từng service)
+```
+
+> `backend` phải là `"postgres"`. Nếu ra `"sqlite"` → `DATABASE_URL` chưa được
+> set, dữ liệu sẽ mất khi deploy lần sau.
+
+---
+
+## 13. Bảo mật
 
 | Việc | Làm cách nào |
 |---|---|
@@ -451,7 +608,7 @@ Bật 2FA cho Google (bắt buộc nếu dùng Gmail App Password) và cho tài 
 
 ---
 
-## 13. Checklist vận hành hằng ngày
+## 14. Checklist vận hành hằng ngày
 
 - [ ] `/healthz` trả `ok: true`
 - [ ] `docker compose ps` — tất cả `running` / `healthy`
@@ -460,7 +617,7 @@ Bật 2FA cho Google (bắt buộc nếu dùng Gmail App Password) và cho tài 
 - [ ] Không có lỗi lặp lại trong `docker compose logs --since=24h`
 - [ ] Còn hiệu lực SSL (`echo | openssl s_client -connect bot.example.com:443 2>/dev/null | openssl x509 -noout -dates`)
 
-## 14. Checklist hằng tuần
+## 15. Checklist hằng tuần
 
 - [ ] Cập nhật hệ điều hành: `sudo apt update && sudo apt upgrade -y`
 - [ ] Xem lại `docker compose logs --since=7d | grep -i error`

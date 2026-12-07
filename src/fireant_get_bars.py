@@ -73,7 +73,7 @@ def _to_vn_naive(series: pd.Series) -> pd.Series:
     return ts.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
 
 
-def fetch_bars(symbol="VN30F1M", days=DEFAULT_DAYS, token=None, timeout=30):
+def fetch_bars(symbol="VN30F1M", days=DEFAULT_DAYS, token=None, timeout=15):
     """Trả về DataFrame nến 1m (giờ VN), cột time/open/high/low/close/volume.
 
     Args:
@@ -94,8 +94,12 @@ def fetch_bars(symbol="VN30F1M", days=DEFAULT_DAYS, token=None, timeout=30):
         })
         .build()
     )
+    opened = threading.Event()
     done = threading.Event()
     box = {}
+
+    def on_open():
+        opened.set()
 
     def on_result(message):
         if getattr(message, "error", None):
@@ -106,11 +110,24 @@ def fetch_bars(symbol="VN30F1M", days=DEFAULT_DAYS, token=None, timeout=30):
 
     def on_error(err):
         box["error"] = err
+        opened.set()
         done.set()
 
+    def on_close():
+        if "result" not in box and "error" not in box:
+            box["error"] = "WebSocket đã đóng trước khi nhận dữ liệu"
+        opened.set()
+        done.set()
+
+    conn.on_open(on_open)
     conn.on_error(on_error)
+    conn.on_close(on_close)
     conn.start()
     try:
+        if not opened.wait(min(timeout, 10)):
+            raise TimeoutError("Không kết nối được tới FireAnt SignalR")
+        if "error" in box:
+            raise RuntimeError(f"FireAnt trả lỗi: {box['error']}")
         end = datetime.now() + timedelta(days=1)
         start = end - timedelta(days=days)
         fmt = lambda d: d.strftime("%Y-%m-%d %H:%M:%S")

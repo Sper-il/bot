@@ -109,9 +109,11 @@ Chi tiết: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 │   ├── nginx/default.conf.template
 │   └── certbot/renew-hook.sh
 │
-├── tests/                         # Smoke test + test luồng Telegram/SSE
+├── tests/                         # Smoke test + test luồng Telegram/SSE + test 3 TP
+├── scripts/render_deploy.py       # Deploy lên Render qua API (tu dong env vars)
 ├── docs/                          # ARCHITECTURE, OPERATIONS, ROADMAP, UI_IMPROVEMENTS
 ├── Dockerfile  docker-compose.yml
+├── render.yaml                    # Render Blueprint (web + bot + notify + PG + Redis)
 ├── .env.example
 └── requirements.txt
 ```
@@ -229,6 +231,58 @@ curl -s https://bot.example.com/healthz | python -m json.tool
 
 > ⚠ **Deploy không gián đoạn:** `bot` và `notify` là container riêng → restart web
 > không ảnh hưởng tín hiệu. Xem [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
+
+### Hoặc: deploy lên Render (PaaS, không cần VPS)
+
+Repo có sẵn [`render.yaml`](render.yaml) — Render đọc và tự tạo toàn bộ stack:
+
+```
+vn30-postgres   ← Postgres, DATABASE_URL tự động
+vn30-redis      ← Redis, REDIS_URL tự động
+vn30-web        ← Web + API + SSE          (BOT_RUN_IN_WEB=0)
+vn30-bot        ← Worker quét FireAnt 24/7
+vn30-notify     ← Worker gửi Telegram/Email
+```
+
+**Cách 1 — Blueprint (khuyến nghị):**
+Render → **New → Blueprint** → chọn repo → điền các biến `sync: false`
+(`TELEGRAM_BOT_TOKEN`, `GOOGLE_CLIENT_ID/SECRET`, `SMTP_*`) trong Dashboard.
+
+**Cách 2 — script tự động:**
+```bash
+export RENDER_API_KEY=rnd_xxx
+export RENDER_REPO_URL=https://github.com/<user>/<repo>
+python scripts/render_deploy.py --check    # kiểm tra trước
+python scripts/render_deploy.py            # tạo/cập nhật service + env vars
+```
+
+**Cách 3 — 1 web service đơn giản (demo):**
+Runtime = Docker, Health check path = `/healthz`. Nhưng **không set
+`DATABASE_URL`** → dùng SQLite → *mất sạch dữ liệu mỗi lần deploy*.
+
+> ⚠ Service miễn phí của Render **ngủ sau 15 phút** không có request → cold start
+> ~50s. Cần 24/7 thật sự thì dùng plan `starter` hoặc VPS.
+
+### Google OAuth (bắt buộc cho đa người dùng)
+
+Thiếu `GOOGLE_CLIENT_ID`/`SECRET` → **mọi người dùng chung 1 tài khoản mặc định**,
+không tách được kênh Telegram/Email riêng.
+
+```bash
+python scripts/oauth_setup.py          # in hướng dẫn từng bước + kiểm tra
+python scripts/oauth_setup.py --check  # chỉ kiểm tra
+```
+
+Tóm tắt: Google Cloud Console → tạo project → bật **People API** +
+**Google+ API** → Credentials → OAuth client ID (**Web application**) →
+2 URI cần đúng domain deploy:
+
+```
+Authorized redirect URIs    : https://<domain>/auth/google/callback
+Authorized JavaScript origins: https://<domain>
+```
+
+Chi tiết từng bước: [`docs/OPERATIONS.md` §4](docs/OPERATIONS.md).
 
 ---
 
