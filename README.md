@@ -263,6 +263,25 @@ Runtime = Docker, Health check path = `/healthz`. Nhưng **không set
 > ⚠ Service miễn phí của Render **ngủ sau 15 phút** không có request → cold start
 > ~50s. Cần 24/7 thật sự thì dùng plan `starter` hoặc VPS.
 
+### 💰 Deploy miễn phí — so sánh các lựa chọn
+
+Xem **[`docs/FREE_DEPLOY.md`](docs/FREE_DEPLOY.md)** để so sánh đầy đủ.
+
+| Nền tảng | Web | Worker 24/7 | DB lâu dài | SMTP | Chi phí |
+|---|---|---|---|---|---|
+| **Oracle Cloud Always Free** | ✅ | ✅ | ✅ | ✅ | **$0 vĩnh viễn** |
+| Render Free | ✅ (ngủ 15p) | ❌ | ⚠️ hết hạn 30 ngày | ❌ bị chặn | $0 |
+| Railway Free | ✅ | ✅ | ✅ | ✅ | $0 ($5 credit) |
+| VPS (Hetzner/VPS VN) | ✅ | ✅ | ✅ | ✅ | $4-6/tháng |
+
+**Khuyến nghị 0 đồng: Oracle Cloud Always Free** — 2 OCPU / 12 GB RAM, đủ cho cả
+stack (app + bot + notify + Postgres + Redis + nginx), không ngủ, SMTP không bị chặn.
+Rào cản duy nhất: cần Visa/Master để xác minh (không bị charge) và tìm được
+shape ARM.
+
+Kết hợp Render Free + [Neon](https://neon.tech) (PostgreSQL free, **không hết hạn**)
+cũng được 0 đồng nhưng không có worker 24/7.
+
 ### Google OAuth (bắt buộc cho đa người dùng)
 
 Thiếu `GOOGLE_CLIENT_ID`/`SECRET` → **mọi người dùng chung 1 tài khoản mặc định**,
