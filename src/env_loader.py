@@ -17,6 +17,21 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / ".env"
 
 
+def env_file() -> Path:
+    """File .env sẽ nạp.
+
+    Ưu tiên biến môi trường ``ENV_FILE`` (vd ``ENV_FILE=.env.local``) để chạy
+    local với cấu hình khác mà không sửa file `.env` chính.
+    """
+    override = (os.getenv("ENV_FILE") or "").strip()
+    if override:
+        p = Path(override)
+        if not p.is_absolute():
+            p = ROOT / p
+        return p
+    return ENV_FILE
+
+
 def _parse(text):
     """Parse nội dung .env -> dict. Bỏ qua comment và dòng trống."""
     out = {}
@@ -45,7 +60,7 @@ def load_env(path=None):
 
     Trả về dict các biến vừa được nạp.
     """
-    f = Path(path) if path else ENV_FILE
+    f = Path(path) if path else env_file()
     if not f.exists():
         return {}
     try:

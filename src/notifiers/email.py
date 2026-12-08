@@ -156,7 +156,10 @@ def render_email_html(signal, user=None):
             '<div style="font-size:12px;font-weight:800;letter-spacing:.04em;'
             'text-transform:uppercase;color:#334155;margin-bottom:6px;">'
             '3 mức TP gợi ý — chọn 1</div>'
+            # <tr> phải nằm trong <table>, không nằm trực tiếp trong <div>
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
             + "".join(items) +
+            '</table>'
             '</div>'
         )
 
