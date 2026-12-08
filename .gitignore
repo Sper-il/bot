@@ -30,12 +30,15 @@ backups/
 # Không bao giờ đẩy API key/token
 .env
 *.env
+.env.*
 !.env.example
+!.env.local.example
 _probe_fireant.py
 
 # Log runtime
 .server.log
 *.log
+logs_local.txt
 
 # Cache registry shadcn/magicui (sinh ra lúc cài đặt)
 .registry_cache/
