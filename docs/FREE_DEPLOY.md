@@ -12,6 +12,9 @@
 #
 # ==> Với 3 yêu cầu đầu: **Oracle Cloud Always Free** là lựa chọn tốt nhất.
 # ==> Nếu chỉ demo / ít user: **Render free web service** là 0 đồng.
+#
+# ⭐ CÁCH LÀM ĐẦY ĐỦ (0đ + 24/7 + URL HTTPS cố định + realtime SSE):
+#    Xem docs/ORACLE_DEPLOY.md — Oracle VM + Cloudflare Worker (*.workers.dev).
 # =====================================================================
 
 ## 1. Bảng so sánh nhanh
