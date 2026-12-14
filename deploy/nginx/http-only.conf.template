@@ -1,0 +1,39 @@
+# Nginx reverse proxy — CHẾ ĐỘ HTTP-ONLY (dùng với Cloudflare Worker)
+# Không có domain riêng: Worker ở https://<name>.<account>.workers.dev
+# forward về http://IP:8000. Worker đã terminate TLS, origin chỉ cần HTTP.
+# KHÔNG redirect 301 sang HTTPS (sẽ gây loop qua Worker).
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    client_max_body_size 2m;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # Worker gửi X-Forwarded-Proto: https -> app auth.py hiểu đúng.
+    location / {
+        proxy_pass http://app:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+        proxy_cache off;
+    }
+}
+
+# $connection_upgrade: giữ "upgrade" cho SSE/WS, ngược lại "close"
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
